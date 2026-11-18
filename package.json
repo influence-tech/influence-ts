@@ -1,0 +1,43 @@
+{
+  "name": "@influence-tech/client",
+  "version": "0.0.0",
+  "description": "TypeScript client for the Influence REST API: generation jobs, models and assets.",
+  "keywords": [
+    "influence",
+    "ai",
+    "image-generation",
+    "video-generation",
+    "api-client",
+    "sdk"
+  ],
+  "homepage": "https://influence.tech/api",
+  "bugs": {
+    "url": "https://github.com/influence-tech/influence-ts/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/influence-tech/influence-ts.git"
+  },
+  "license": "MIT",
+  "author": "Influence Tech, LLC",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.130",
+    "typescript": "^5.9.3"
+  }
+}
