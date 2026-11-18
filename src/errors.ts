@@ -1,0 +1,162 @@
+/** Base class of every error this library throws. */
+export class InfluenceError extends Error {
+  override name = "InfluenceError";
+}
+
+/** Fields of an {@link APIError}. */
+export interface APIErrorInit {
+  status: number;
+  code: string;
+  message: string;
+  requestId: string | undefined;
+  details: Record<string, unknown>;
+  headers: Headers;
+}
+
+/** The API answered with a non-2xx status. */
+export class APIError extends InfluenceError {
+  override name = "APIError";
+  /** HTTP status of the answer. */
+  readonly status: number;
+  /** Stable machine code of the error, such as `insufficient_credits`; `http_<status>` when the body has none. */
+  readonly code: string;
+  /** Id of the request, to quote when contacting support. */
+  readonly requestId: string | undefined;
+  /** Extra fields of the error body besides code and message (issues, retryAfterSeconds, details...). */
+  readonly details: Record<string, unknown>;
+  /** Headers of the answer. */
+  readonly headers: Headers;
+
+  constructor(init: APIErrorInit) {
+    super(init.message);
+    this.status = init.status;
+    this.code = init.code;
+    this.requestId = init.requestId;
+    this.details = init.details;
+    this.headers = init.headers;
+  }
+}
+
+/** 400: the request is invalid (validation_failed, api_key_in_query...). */
+export class BadRequestError extends APIError {
+  override name = "BadRequestError";
+}
+
+/** 401: the API key is missing, unknown or revoked. */
+export class AuthenticationError extends APIError {
+  override name = "AuthenticationError";
+}
+
+/** 403: the key lacks a scope, its creator's org role forbids the call, or the org is restricted. */
+export class PermissionDeniedError extends APIError {
+  override name = "PermissionDeniedError";
+}
+
+/** 404: no such job, asset or model in the org. */
+export class NotFoundError extends APIError {
+  override name = "NotFoundError";
+}
+
+/** 409: the request conflicts with the org's state. */
+export class ConflictError extends APIError {
+  override name = "ConflictError";
+}
+
+/** 422: blocked by moderation, wrong mode, invalid input or forbidden webhook target. */
+export class UnprocessableEntityError extends APIError {
+  override name = "UnprocessableEntityError";
+}
+
+/** 429: the key's per-minute rate limit is reached. */
+export class RateLimitError extends APIError {
+  override name = "RateLimitError";
+}
+
+/** 5xx: the API failed. */
+export class InternalServerError extends APIError {
+  override name = "InternalServerError";
+}
+
+/** The request never got an answer: DNS, TCP, TLS or a reset connection. */
+export class APIConnectionError extends InfluenceError {
+  override name = "APIConnectionError";
+}
+
+/** A request exceeded the client `timeout`. */
+export class APITimeoutError extends InfluenceError {
+  override name = "APITimeoutError";
+}
+
+interface ParsedErrorBody {
+  code: string | undefined;
+  message: string | undefined;
+  requestId: string | undefined;
+  details: Record<string, unknown>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readErrorBody(body: unknown): ParsedErrorBody {
+  if (!isRecord(body) || !isRecord(body.error)) {
+    const text = typeof body === "string" && body.trim() !== "" ? body.trim().slice(0, 200) : undefined;
+    return { code: undefined, message: text, requestId: undefined, details: {} };
+  }
+  const { code, message, ...details } = body.error;
+  return {
+    code: typeof code === "string" ? code : undefined,
+    message: typeof message === "string" ? message : undefined,
+    requestId: typeof body.requestId === "string" ? body.requestId : undefined,
+    details,
+  };
+}
+
+function hintFor(status: number, code: string): string | undefined {
+  switch (code) {
+    case "api_key_in_query":
+      return "Send the key in the Authorization header only, never in the URL.";
+    case "api_key_required":
+      return "Pass apiKey to createInfluenceClient().";
+    case "api_key_invalid":
+      return "The key is unknown or revoked; create a new key in the dashboard.";
+    case "forbidden":
+      return "The org role of the member who created the key does not allow this call.";
+    default:
+      break;
+  }
+  if (status === 403 && code.startsWith("org_")) {
+    return `The org is ${code.slice(4).replace(/_/g, " ")}, so the API refuses its calls until it is restored.`;
+  }
+  return undefined;
+}
+
+function formatMessage(status: number, code: string, serverMessage: string | undefined, hint: string | undefined): string {
+  const base = `${status} ${code}: ${(serverMessage ?? `HTTP ${status}`).trim()}`;
+  if (hint === undefined) return base;
+  return `${base}${/[.!?]$/.test(base) ? " " : ". "}${hint}`;
+}
+
+/** Builds the error class matching an HTTP status and an error body. */
+export function makeAPIError(status: number, body: unknown, headers: Headers): APIError {
+  const parsed = readErrorBody(body);
+  const code = parsed.code ?? `http_${status}`;
+  const hint = hintFor(status, code);
+  const init: APIErrorInit = {
+    status,
+    code,
+    message: formatMessage(status, code, parsed.message, hint),
+    requestId: parsed.requestId,
+    details: parsed.details,
+    headers,
+  };
+  if (status === 400) return new BadRequestError(init);
+  if (status === 401) return new AuthenticationError(init);
+  if (status === 403) return new PermissionDeniedError(init);
+  if (status === 404) return new NotFoundError(init);
+  if (status === 409) return new ConflictError(init);
+  if (status === 422) return new UnprocessableEntityError(init);
+  if (status === 429) return new RateLimitError(init);
+  if (status >= 500) return new InternalServerError(init);
+  return new APIError(init);
+}
