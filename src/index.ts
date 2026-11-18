@@ -1,4 +1,12 @@
 export {
+  createInfluenceClient,
+  DEFAULT_BASE_URL,
+  type ClientOptions,
+  type RequestOptions,
+  type InfluenceClient,
+  type JobsResource,
+} from "./client.js";
+export {
   InfluenceError,
   APIError,
   BadRequestError,
