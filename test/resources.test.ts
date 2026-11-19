@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { NotFoundError } from "../src/index.js";
+import { JOB_ID, MODEL_ID, clientWith, completedJob, errorBody, job, json, mockFetch } from "./helpers.js";
+
+describe("jobs", () => {
+  it("create posts the body as JSON and returns the job", async () => {
+    const created = job({ webhook: "https://example.com/hooks/jobs" });
+    const mock = mockFetch(json(202, created));
+    const body = {
+      model: MODEL_ID,
+      mode: "t2v",
+      input: { prompt: "A paper boat drifting down a rainy street at dusk", duration: 5 },
+      webhook: "https://example.com/hooks/jobs",
+    };
+    await expect(clientWith(mock).jobs.create(body)).resolves.toEqual(created);
+    const [call] = mock.calls;
+    expect(call?.method).toBe("POST");
+    expect(call?.url).toBe("https://api.influence.tech/v1/jobs");
+    expect(call?.body).toEqual(body);
+    expect(call?.headers.get("content-type")).toBe("application/json");
+  });
+
+  it("get reads one job", async () => {
+    const mock = mockFetch(json(200, completedJob()));
+    await expect(clientWith(mock).jobs.get(JOB_ID)).resolves.toEqual(completedJob());
+    expect(mock.calls[0]?.method).toBe("GET");
+    expect(mock.calls[0]?.url).toBe(`https://api.influence.tech/v1/jobs/${JOB_ID}`);
+  });
+
+  it("get escapes the id so it cannot change the path", async () => {
+    const mock = mockFetch(json(404, errorBody("not_found", "Job not found")));
+    await expect(clientWith(mock).jobs.get("../me?x=1")).rejects.toBeInstanceOf(NotFoundError);
+    expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/jobs/..%2Fme%3Fx%3D1");
+  });
+
+  it("get refuses an empty id without a request", async () => {
+    const mock = mockFetch();
+    await expect(clientWith(mock).jobs.get("")).rejects.toThrow(/Invalid job id/);
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it("cancel posts to /cancel and returns the job", async () => {
+    const canceled = job({ status: "canceled", completedAt: "2026-12-01T12:00:05.000Z" });
+    const mock = mockFetch(json(202, canceled));
+    await expect(clientWith(mock).jobs.cancel(JOB_ID)).resolves.toEqual(canceled);
+    expect(mock.calls[0]?.method).toBe("POST");
+    expect(mock.calls[0]?.url).toBe(`https://api.influence.tech/v1/jobs/${JOB_ID}/cancel`);
+    expect(mock.calls[0]?.body).toBeUndefined();
+  });
+
+  it("list sends limit, cursor and status as query parameters", async () => {
+    const page = { object: "list", data: [completedJob()], nextCursor: "eyJpZCI6IjhkMmUifQ" };
+    const mock = mockFetch(json(200, page), json(200, { object: "list", data: [], nextCursor: null }));
+    const client = clientWith(mock);
+    await expect(client.jobs.list({ limit: 25, cursor: "abc", status: "completed" })).resolves.toEqual(page);
+    expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/jobs?limit=25&cursor=abc&status=completed");
+    await client.jobs.list();
+    expect(mock.calls[1]?.url).toBe("https://api.influence.tech/v1/jobs");
+  });
+});

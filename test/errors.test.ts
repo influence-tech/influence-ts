@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  APIError,
+  AuthenticationError,
+  BadRequestError,
+  ConflictError,
+  InfluenceError,
+  InternalServerError,
+  NotFoundError,
+  PermissionDeniedError,
+  RateLimitError,
+  UnprocessableEntityError,
+} from "../src/index.js";
+import { JOB_ID, MODEL_ID, REQUEST_ID, clientWith, errorBody, json, mockFetch } from "./helpers.js";
+
+const createBody = { model: MODEL_ID, mode: "t2v", input: { prompt: "A paper boat" }, webhook: "https://example.com/hooks" };
+
+async function failWith(response: Response, run: "create" | "get" = "get"): Promise<APIError> {
+  const client = clientWith(mockFetch(response));
+  const call = run === "create" ? client.jobs.create(createBody) : client.jobs.get(JOB_ID);
+  const error = await call.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(APIError);
+  expect(error).toBeInstanceOf(InfluenceError);
+  expect(error).toBeInstanceOf(Error);
+  return error as APIError;
+}
+
+describe("error classes by status", () => {
+  it("400 validation_failed -> BadRequestError with the issues in details", async () => {
+    const issues = [{ path: ["input", "duration"], message: "Expected integer, received string" }];
+    const error = await failWith(json(400, errorBody("validation_failed", "Invalid request body", { issues })), "create");
+    expect(error).toBeInstanceOf(BadRequestError);
+    expect(error).toMatchObject({ status: 400, code: "validation_failed", requestId: REQUEST_ID, name: "BadRequestError" });
+    expect(error.details).toEqual({ issues });
+    expect(error.message).toMatch(/^400 validation_failed: Invalid request body/);
+  });
+
+  it("400 api_key_in_query -> BadRequestError that explains the header", async () => {
+    const error = await failWith(json(400, errorBody("api_key_in_query", "API keys are not accepted in the query string")));
+    expect(error).toBeInstanceOf(BadRequestError);
+    expect(error.message).toMatch(/Authorization header/);
+  });
+
+  it("401 api_key_required -> AuthenticationError, with the WWW-Authenticate header kept", async () => {
+    const error = await failWith(
+      json(401, errorBody("api_key_required", "An API key is required"), { "www-authenticate": 'Bearer realm="influence"' }),
+    );
+    expect(error).toBeInstanceOf(AuthenticationError);
+    expect(error.code).toBe("api_key_required");
+    expect(error.headers.get("www-authenticate")).toBe('Bearer realm="influence"');
+  });
+
+  it("401 api_key_invalid -> AuthenticationError", async () => {
+    const error = await failWith(json(401, errorBody("api_key_invalid", "Invalid or revoked API key")));
+    expect(error).toBeInstanceOf(AuthenticationError);
+    expect(error.message).toMatch(/revoked/);
+  });
+
+  it("403 forbidden and org_suspended -> PermissionDeniedError", async () => {
+    const role = await failWith(json(403, errorBody("forbidden", "Your org role does not allow this")));
+    expect(role).toBeInstanceOf(PermissionDeniedError);
+    expect(role.message).toMatch(/org role/);
+    const org = await failWith(json(403, errorBody("org_suspended", "The org is suspended")));
+    expect(org).toBeInstanceOf(PermissionDeniedError);
+    expect(org.message).toMatch(/org is suspended/);
+  });
+
+  it("404 -> NotFoundError", async () => {
+    const error = await failWith(json(404, errorBody("not_found", "Job not found")));
+    expect(error).toBeInstanceOf(NotFoundError);
+    expect(error.status).toBe(404);
+  });
+
+  it("409 job_webhook_secret_required -> ConflictError", async () => {
+    const error = await failWith(
+      json(409, errorBody("job_webhook_secret_required", "The org has no job webhook secret")),
+      "create",
+    );
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error.code).toBe("job_webhook_secret_required");
+  });
+
+  it("422 prompt_blocked -> UnprocessableEntityError", async () => {
+    const blocked = await failWith(json(422, errorBody("prompt_blocked", "The prompt was blocked by moderation")), "create");
+    expect(blocked).toBeInstanceOf(UnprocessableEntityError);
+    expect(blocked.code).toBe("prompt_blocked");
+  });
+
+  it("429 rate_limited -> RateLimitError", async () => {
+    const error = await failWith(
+      json(429, errorBody("rate_limited", "Rate limit reached", { retryAfterSeconds: 12 }), { "retry-after": "17" }),
+    );
+    expect(error).toBeInstanceOf(RateLimitError);
+    expect(error.details).toEqual({ retryAfterSeconds: 12 });
+  });
+
+  it.each([500, 502, 503, 504])("%i -> InternalServerError", async (status) => {
+    const error = await failWith(json(status, errorBody("internal_error", "Something went wrong")));
+    expect(error).toBeInstanceOf(InternalServerError);
+    expect(error.status).toBe(status);
+  });
+
+  it("another 4xx -> plain APIError", async () => {
+    const error = await failWith(json(405, errorBody("method_not_allowed", "Method not allowed")));
+    expect(error.constructor).toBe(APIError);
+    expect(error.code).toBe("method_not_allowed");
+  });
+
+  it("a body that is not JSON -> http_<status> code and the text as message", async () => {
+    const error = await failWith(new Response("upstream connect error", { status: 503 }));
+    expect(error).toBeInstanceOf(InternalServerError);
+    expect(error.code).toBe("http_503");
+    expect(error.message).toBe("503 http_503: upstream connect error");
+    expect(error.requestId).toBeUndefined();
+  });
+
+  it("an empty body -> http_<status> code", async () => {
+    const error = await failWith(new Response(null, { status: 404 }));
+    expect(error).toBeInstanceOf(NotFoundError);
+    expect(error.code).toBe("http_404");
+  });
+});
