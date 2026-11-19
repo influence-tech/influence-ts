@@ -3,8 +3,10 @@ export {
   DEFAULT_BASE_URL,
   type ClientOptions,
   type RequestOptions,
+  type FindModelsParams,
   type InfluenceClient,
   type JobsResource,
+  type ModelsResource,
 } from "./client.js";
 export {
   InfluenceError,

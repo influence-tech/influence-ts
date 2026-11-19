@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { createInfluenceClient, type ClientOptions, type Job } from "../src/index.js";
+import { createInfluenceClient, type ClientOptions, type Job, type Model } from "../src/index.js";
 
 export const KEY = "ik_test_k7f3a9_9QxWm2LrTz8VbN4pHc6s";
 export const JOB_ID = "8d2e6f14-3c5a-4b7e-9f20-6a1d3c5e7b90";
@@ -89,6 +89,21 @@ export function completedJob(overrides: Partial<Job> = {}): Job {
     completedAt: "2026-12-01T12:01:30.000Z",
     ...overrides,
   });
+}
+
+export function model(overrides: Partial<Model> = {}): Model {
+  return {
+    id: MODEL_ID,
+    object: "model",
+    name: "Kling 2.1 Video",
+    mode: "t2v",
+    outputKind: "video",
+    inputSchema: { type: "object", properties: { prompt: { type: "string" }, duration: { type: "integer" } } },
+    credits: 105,
+    locked: false,
+    degraded: false,
+    ...overrides,
+  };
 }
 
 /** A client on a mock fetch. */

@@ -18,11 +18,11 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 
 /** Body of POST /v1/jobs. */
 export interface CreateJobRequest {
-  /** A model id. */
+  /** A model id from `models.list()`. */
   model: string;
-  /** The model's operation (t2i, t2v, i2v, tts...). */
+  /** The model's operation as `models.list()` reports it (t2i, t2v, i2v, tts...). */
   mode: string;
-  /** The model's input. Media inputs are asset ids. */
+  /** The model's input, following its `inputSchema`. Media inputs are asset ids. */
   input: Record<string, unknown>;
   /** HTTPS URL that receives this job's signed events (http is accepted outside production). */
   webhook?: string;
@@ -71,6 +71,28 @@ export interface ListJobsParams {
   limit?: number;
   cursor?: string;
   status?: JobStatus;
+}
+
+/** A model of the enabled catalogue. */
+export interface Model {
+  id: string;
+  object: "model";
+  name: string;
+  mode: string;
+  outputKind: string;
+  /** JSON Schema of the model's `input`. */
+  inputSchema: Record<string, unknown>;
+  /** Price in credits at the input schema defaults, or null when it depends on the input. */
+  credits: number | null;
+  /** True when the org's plan does not include this model. */
+  locked: boolean;
+  degraded: boolean;
+}
+
+/** The enabled catalogue. */
+export interface ModelList {
+  object: "list";
+  data: Model[];
 }
 
 /** Body of every error answer. `code` is the stable, machine-readable part. */

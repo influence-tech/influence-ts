@@ -5,6 +5,8 @@ import {
   type Job,
   type JobList,
   type ListJobsParams,
+  type Model,
+  type ModelList,
 } from "./types.js";
 
 /** Options of {@link createInfluenceClient}. */
@@ -27,6 +29,13 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+export interface FindModelsParams {
+  /** Case-insensitive part of the model name. */
+  name?: string;
+  /** Exact mode, such as `t2i` or `i2v`. */
+  mode?: string;
+}
+
 export interface JobsResource {
   /** POST /v1/jobs: starts a job and holds its credits. */
   create(body: CreateJobRequest, options?: RequestOptions): Promise<Job>;
@@ -38,8 +47,16 @@ export interface JobsResource {
   list(params?: ListJobsParams, options?: RequestOptions): Promise<JobList>;
 }
 
+export interface ModelsResource {
+  /** GET /v1/models: the enabled catalogue with prices. */
+  list(options?: RequestOptions): Promise<ModelList>;
+  /** The models matching every given criterion (all models when none is given). */
+  find(params?: FindModelsParams, options?: RequestOptions): Promise<Model[]>;
+}
+
 export interface InfluenceClient {
   readonly jobs: JobsResource;
+  readonly models: ModelsResource;
 }
 
 export const DEFAULT_BASE_URL = "https://api.influence.tech";
@@ -142,7 +159,24 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     },
   };
 
+  const models: ModelsResource = {
+    async list(opts = {}) {
+      return read<ModelList>("/v1/models", opts.signal);
+    },
+
+    async find(params = {}, opts = {}) {
+      const { data } = await models.list(opts);
+      const name = params.name?.toLowerCase();
+      return data.filter(
+        (m) =>
+          (name === undefined || m.name.toLowerCase().includes(name)) &&
+          (params.mode === undefined || m.mode === params.mode),
+      );
+    },
+  };
+
   return {
     jobs,
+    models,
   };
 }

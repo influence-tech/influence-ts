@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NotFoundError } from "../src/index.js";
-import { JOB_ID, MODEL_ID, clientWith, completedJob, errorBody, job, json, mockFetch } from "./helpers.js";
+import { JOB_ID, MODEL_ID, clientWith, completedJob, errorBody, job, json, mockFetch, model } from "./helpers.js";
 
 describe("jobs", () => {
   it("create posts the body as JSON and returns the job", async () => {
@@ -56,5 +56,31 @@ describe("jobs", () => {
     expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/jobs?limit=25&cursor=abc&status=completed");
     await client.jobs.list();
     expect(mock.calls[1]?.url).toBe("https://api.influence.tech/v1/jobs");
+  });
+});
+
+describe("models", () => {
+  const catalogue = {
+    object: "list",
+    data: [
+      model(),
+      model({ id: "11111111-2222-4333-8444-555555555555", name: "Flux Pro Image", mode: "t2i", outputKind: "image", credits: 8 }),
+      model({ id: "66666666-7777-4888-9999-000000000000", name: "Kling 2.1 Animate", mode: "i2v", locked: true }),
+    ],
+  };
+
+  it("list returns the catalogue", async () => {
+    const mock = mockFetch(json(200, catalogue));
+    await expect(clientWith(mock).models.list()).resolves.toEqual(catalogue);
+    expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/models");
+  });
+
+  it("find filters by part of the name (any case) and by exact mode", async () => {
+    const mock = mockFetch(json(200, catalogue), json(200, catalogue), json(200, catalogue), json(200, catalogue));
+    const client = clientWith(mock);
+    expect((await client.models.find({ name: "kling" })).map((m) => m.mode)).toEqual(["t2v", "i2v"]);
+    expect((await client.models.find({ mode: "t2i" })).map((m) => m.name)).toEqual(["Flux Pro Image"]);
+    expect(await client.models.find({ name: "KLING", mode: "i2v" })).toHaveLength(1);
+    expect(await client.models.find()).toHaveLength(3);
   });
 });
