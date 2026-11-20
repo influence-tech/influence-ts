@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { NotFoundError } from "../src/index.js";
-import { JOB_ID, MODEL_ID, clientWith, completedJob, errorBody, job, json, mockFetch, model } from "./helpers.js";
+import { InfluenceError, NotFoundError } from "../src/index.js";
+import {
+  ASSET_ID,
+  JOB_ID,
+  ME,
+  MODEL_ID,
+  asset,
+  clientWith,
+  completedJob,
+  errorBody,
+  job,
+  json,
+  mockFetch,
+  model,
+} from "./helpers.js";
 
 describe("jobs", () => {
   it("create posts the body as JSON and returns the job", async () => {
@@ -82,5 +95,30 @@ describe("models", () => {
     expect((await client.models.find({ mode: "t2i" })).map((m) => m.name)).toEqual(["Flux Pro Image"]);
     expect(await client.models.find({ name: "KLING", mode: "i2v" })).toHaveLength(1);
     expect(await client.models.find()).toHaveLength(3);
+  });
+});
+
+describe("assets", () => {
+  it("get reads one asset", async () => {
+    const mock = mockFetch(json(200, asset()));
+    await expect(clientWith(mock).assets.get(ASSET_ID)).resolves.toEqual(asset());
+    expect(mock.calls[0]?.url).toBe(`https://api.influence.tech/v1/assets/${ASSET_ID}`);
+  });
+
+});
+
+describe("me", () => {
+  it("me returns the key, org and balance", async () => {
+    const mock = mockFetch(json(200, ME));
+    const me = await clientWith(mock).me();
+    expect(me.balance.available).toBe(12_500);
+    expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/me");
+  });
+
+  it("refuses a 2xx body that is not JSON", async () => {
+    const mock = mockFetch(new Response("<html>gateway</html>", { status: 200 }));
+    const error = await clientWith(mock).me().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(InfluenceError);
+    expect((error as Error).message).toMatch(/not JSON/);
   });
 });

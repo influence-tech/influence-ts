@@ -6,14 +6,14 @@ import {
   VERSION,
   createInfluenceClient,
 } from "../src/index.js";
-import { JOB_ID, KEY, clientWith, job, json, mockFetch } from "./helpers.js";
+import { KEY, ME, clientWith, json, mockFetch } from "./helpers.js";
 
 describe("createInfluenceClient", () => {
   it("sends the key as a Bearer token, never in the URL, with the library User-Agent", async () => {
-    const mock = mockFetch(json(200, job()));
-    await clientWith(mock).jobs.get(JOB_ID);
+    const mock = mockFetch(json(200, ME));
+    await clientWith(mock).me();
     const [call] = mock.calls;
-    expect(call?.url).toBe(`https://api.influence.tech/v1/jobs/${JOB_ID}`);
+    expect(call?.url).toBe("https://api.influence.tech/v1/me");
     expect(call?.url).not.toContain(KEY);
     expect(call?.headers.get("authorization")).toBe(`Bearer ${KEY}`);
     expect(call?.headers.get("user-agent")).toBe(`influence-ts/${VERSION}`);
@@ -24,9 +24,9 @@ describe("createInfluenceClient", () => {
   it("defaults to https://api.influence.tech and accepts a custom origin with or without /v1", async () => {
     expect(DEFAULT_BASE_URL).toBe("https://api.influence.tech");
     for (const baseURL of ["http://localhost:8787", "http://localhost:8787/", "http://localhost:8787/v1"]) {
-      const mock = mockFetch(json(200, job()));
-      await clientWith(mock, { baseURL }).jobs.get(JOB_ID);
-      expect(mock.calls[0]?.url).toBe(`http://localhost:8787/v1/jobs/${JOB_ID}`);
+      const mock = mockFetch(json(200, ME));
+      await clientWith(mock, { baseURL }).me();
+      expect(mock.calls[0]?.url).toBe("http://localhost:8787/v1/me");
     }
   });
 
@@ -39,10 +39,10 @@ describe("createInfluenceClient", () => {
   });
 
   it("sends custom headers but never lets them replace the key or the User-Agent", async () => {
-    const mock = mockFetch(json(200, job()));
+    const mock = mockFetch(json(200, ME));
     await clientWith(mock, {
       headers: { "X-Trace-Id": "trace-42", Authorization: "Bearer ik_live_other_key", "User-Agent": "spoof/1" },
-    }).jobs.get(JOB_ID);
+    }).me();
     const headers = mock.calls[0]?.headers;
     expect(headers?.get("x-trace-id")).toBe("trace-42");
     expect(headers?.get("authorization")).toBe(`Bearer ${KEY}`);
@@ -75,7 +75,7 @@ describe("createInfluenceClient", () => {
     // @ts-expect-error simulating a runtime without fetch
     globalThis.fetch = undefined;
     try {
-      await expect(client.jobs.get(JOB_ID)).rejects.toThrow(/No fetch implementation/);
+      await expect(client.me()).rejects.toThrow(/No fetch implementation/);
     } finally {
       globalThis.fetch = original;
     }

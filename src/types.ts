@@ -4,6 +4,16 @@
  * and credits are integers (1 credit = 0.01 USD).
  */
 
+/** Scopes an org API key can carry. A key never exceeds the org role of the member who created it. */
+export const API_KEY_SCOPES = [
+  "jobs:read",
+  "jobs:write",
+  "models:read",
+  "assets:read",
+  "account:read",
+] as const;
+export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
+
 /** Every status a job can have, in lifecycle order. */
 export const JOB_STATUSES = [
   "queued",
@@ -93,6 +103,44 @@ export interface Model {
 export interface ModelList {
   object: "list";
   data: Model[];
+}
+
+/** A stored output (or upload) of the org. */
+export interface Asset {
+  id: string;
+  object: "asset";
+  kind: string;
+  status: string;
+  mime: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  aiLabel: boolean;
+  jobId: string | null;
+  createdAt: string;
+  /** Short-lived signed download URL; null until the asset is ready. */
+  url: string | null;
+}
+
+/** The calling key, its org and the credit balance. */
+export interface Me {
+  object: "me";
+  org: { id: string };
+  key: {
+    id: string;
+    name: string;
+    display: string;
+    scopes: ApiKeyScope[];
+    rateLimitPerMinute: number;
+  };
+  balance: {
+    /** Credits available to spend. */
+    available: number;
+    /** Credits held by running jobs. */
+    held: number;
+    debt: number;
+  };
 }
 
 /** Body of every error answer. `code` is the stable, machine-readable part. */

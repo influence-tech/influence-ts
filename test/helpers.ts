@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { createInfluenceClient, type ClientOptions, type Job, type Model } from "../src/index.js";
+import { createInfluenceClient, type Asset, type ClientOptions, type Job, type Me, type Model } from "../src/index.js";
 
 export const KEY = "ik_test_k7f3a9_9QxWm2LrTz8VbN4pHc6s";
 export const JOB_ID = "8d2e6f14-3c5a-4b7e-9f20-6a1d3c5e7b90";
@@ -105,6 +105,38 @@ export function model(overrides: Partial<Model> = {}): Model {
     ...overrides,
   };
 }
+
+export function asset(overrides: Partial<Asset> = {}): Asset {
+  return {
+    id: ASSET_ID,
+    object: "asset",
+    kind: "video",
+    status: "ready",
+    mime: "video/mp4",
+    bytes: 4,
+    width: 1280,
+    height: 720,
+    durationMs: 5000,
+    aiLabel: true,
+    jobId: JOB_ID,
+    createdAt: "2026-12-01T12:01:29.000Z",
+    url: "https://cdn.influence.tech/o/0c9b8a7d.mp4?X-Amz-Signature=abc123&X-Amz-Expires=300",
+    ...overrides,
+  };
+}
+
+export const ME: Me = {
+  object: "me",
+  org: { id: "6a1d3c5e-7b90-4d2e-8f14-3c5a4b7e9f20" },
+  key: {
+    id: "c5e7b908-d2e6-4f14-a3c5-4b7e9f206a1d",
+    name: "CI renderer",
+    display: "ik_test_k7f3a9_...c6s",
+    scopes: ["jobs:read", "jobs:write", "models:read", "assets:read", "account:read"],
+    rateLimitPerMinute: 120,
+  },
+  balance: { available: 12_500, held: 105, debt: 0 },
+};
 
 /** A client on a mock fetch. */
 export function clientWith(mock: MockFetch, options: ClientOptions = {}) {

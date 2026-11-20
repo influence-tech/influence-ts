@@ -1,10 +1,12 @@
 import { createTransport, type Transport, type TransportRequest } from "./core.js";
 import { InfluenceError } from "./errors.js";
 import {
+  type Asset,
   type CreateJobRequest,
   type Job,
   type JobList,
   type ListJobsParams,
+  type Me,
   type Model,
   type ModelList,
 } from "./types.js";
@@ -54,9 +56,17 @@ export interface ModelsResource {
   find(params?: FindModelsParams, options?: RequestOptions): Promise<Model[]>;
 }
 
+export interface AssetsResource {
+  /** GET /v1/assets/{id}. */
+  get(id: string, options?: RequestOptions): Promise<Asset>;
+}
+
 export interface InfluenceClient {
   readonly jobs: JobsResource;
   readonly models: ModelsResource;
+  readonly assets: AssetsResource;
+  /** GET /v1/me: the calling key, its org and the credit balance. */
+  me(options?: RequestOptions): Promise<Me>;
 }
 
 export const DEFAULT_BASE_URL = "https://api.influence.tech";
@@ -175,8 +185,19 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     },
   };
 
+  const assets: AssetsResource = {
+    async get(id, opts = {}) {
+      return read<Asset>(`/v1/assets/${pathId("asset", id)}`, opts.signal);
+    },
+  };
+
   return {
     jobs,
     models,
+    assets,
+
+    async me(opts = {}) {
+      return read<Me>("/v1/me", opts.signal);
+    },
   };
 }

@@ -7,6 +7,7 @@ export {
   type InfluenceClient,
   type JobsResource,
   type ModelsResource,
+  type AssetsResource,
 } from "./client.js";
 export {
   InfluenceError,
