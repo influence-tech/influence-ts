@@ -54,6 +54,21 @@ export function mockFetch(...replies: Reply[]): MockFetch {
   return { fetch: fn as unknown as typeof fetch, calls, pending: () => queue.length };
 }
 
+/** A reply that never settles until the request is aborted. */
+export function hang(): Reply {
+  return (call) =>
+    new Promise<Response>((_, reject) => {
+      call.signal?.addEventListener("abort", () => reject(call.signal?.reason), { once: true });
+    });
+}
+
+/** The error undici throws when the connection fails. */
+export function networkError(): Error {
+  return new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connect ECONNREFUSED 203.0.113.7:443"), { code: "ECONNREFUSED" }),
+  });
+}
+
 export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -138,7 +153,7 @@ export const ME: Me = {
   balance: { available: 12_500, held: 105, debt: 0 },
 };
 
-/** A client on a mock fetch. */
+/** A client on a mock fetch; retries are off unless the test enables them. */
 export function clientWith(mock: MockFetch, options: ClientOptions = {}) {
-  return createInfluenceClient({ apiKey: KEY, fetch: mock.fetch, ...options });
+  return createInfluenceClient({ apiKey: KEY, fetch: mock.fetch, maxRetries: 0, ...options });
 }

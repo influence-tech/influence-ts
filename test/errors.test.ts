@@ -86,12 +86,18 @@ describe("error classes by status", () => {
     expect(blocked.code).toBe("prompt_blocked");
   });
 
-  it("429 rate_limited -> RateLimitError", async () => {
+  it("429 rate_limited -> RateLimitError with retryAfter from the header", async () => {
     const error = await failWith(
       json(429, errorBody("rate_limited", "Rate limit reached", { retryAfterSeconds: 12 }), { "retry-after": "17" }),
     );
     expect(error).toBeInstanceOf(RateLimitError);
+    expect((error as RateLimitError).retryAfter).toBe(17);
     expect(error.details).toEqual({ retryAfterSeconds: 12 });
+  });
+
+  it("429 without Retry-After falls back to retryAfterSeconds of the body", async () => {
+    const error = await failWith(json(429, errorBody("rate_limited", "Rate limit reached", { retryAfterSeconds: 12 })));
+    expect((error as RateLimitError).retryAfter).toBe(12);
   });
 
   it.each([500, 502, 503, 504])("%i -> InternalServerError", async (status) => {

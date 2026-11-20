@@ -1,13 +1,27 @@
-import { APIConnectionError, APITimeoutError, InfluenceError, makeAPIError } from "./errors.js";
+import {
+  APIConnectionError,
+  APIError,
+  APITimeoutError,
+  InfluenceError,
+  RateLimitError,
+  makeAPIError,
+  parseRetryAfter,
+} from "./errors.js";
 import { VERSION } from "./version.js";
 
 /** Sent on every request. */
 export const USER_AGENT = `influence-ts/${VERSION}`;
 
+/** A Retry-After longer than this is not slept through: the error goes to the caller instead. */
+export const MAX_RETRY_AFTER_SECONDS = 60;
+
 export interface TransportConfig {
   apiKey: string;
   baseURL: string;
   timeout: number;
+  maxRetries: number;
+  retryBaseDelay: number;
+  retryMaxDelay: number;
   headers: Record<string, string>;
   fetch: typeof fetch | undefined;
 }
@@ -31,6 +45,15 @@ export interface Transport {
   request<T>(req: TransportRequest): Promise<TransportResponse<T>>;
 }
 
+/** Resolves after `ms`. */
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
 function describe(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause instanceof Error ? ` (${error.cause.message})` : "";
@@ -47,6 +70,21 @@ function parseErrorPayload(text: string): unknown {
 }
 
 export function createTransport(config: TransportConfig): Transport {
+  /** Exponential backoff with jitter: base * 2^retry, capped at the maximum, minus up to 25% at random. */
+  function backoff(retry: number): number {
+    return Math.min(config.retryMaxDelay, config.retryBaseDelay * 2 ** retry) * (1 - Math.random() * 0.25);
+  }
+
+  /** Milliseconds to wait before retrying after `error`, or undefined when it must not be retried. */
+  function retryDelay(error: unknown, retry: number): number | undefined {
+    if (error instanceof APIConnectionError || error instanceof APITimeoutError) return backoff(retry);
+    if (!(error instanceof APIError) || !isRetryableStatus(error.status)) return undefined;
+    const retryAfter =
+      error instanceof RateLimitError ? error.retryAfter : parseRetryAfter(error.headers.get("retry-after"));
+    if (retryAfter === undefined) return backoff(retry);
+    return retryAfter <= MAX_RETRY_AFTER_SECONDS ? retryAfter * 1000 : undefined;
+  }
+
   function buildURL(req: TransportRequest): string {
     const url = new URL(config.baseURL + req.path);
     for (const [name, value] of Object.entries(req.query ?? {})) {
@@ -115,7 +153,15 @@ export function createTransport(config: TransportConfig): Transport {
     const url = buildURL(req);
     const init: RequestInit = { method: req.method, headers: buildHeaders(req) };
     if (req.body !== undefined) init.body = JSON.stringify(req.body);
-    return attempt<T>(url, init, req);
+    for (let retry = 0; ; retry++) {
+      try {
+        return await attempt<T>(url, init, req);
+      } catch (error) {
+        const delay = retry < config.maxRetries ? retryDelay(error, retry) : undefined;
+        if (delay === undefined) throw error;
+        await sleep(delay);
+      }
+    }
   }
 
   return { request };

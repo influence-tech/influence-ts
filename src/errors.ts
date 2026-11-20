@@ -70,9 +70,16 @@ export class UnprocessableEntityError extends APIError {
 /** 429: the key's per-minute rate limit is reached. */
 export class RateLimitError extends APIError {
   override name = "RateLimitError";
+  /** Seconds to wait before the next call, from the Retry-After header. */
+  readonly retryAfter: number | undefined;
+
+  constructor(init: APIErrorInit, retryAfter: number | undefined) {
+    super(init);
+    this.retryAfter = retryAfter;
+  }
 }
 
-/** 5xx: the API failed. */
+/** 5xx: the API failed; such calls are retried automatically. */
 export class InternalServerError extends APIError {
   override name = "InternalServerError";
 }
@@ -85,6 +92,16 @@ export class APIConnectionError extends InfluenceError {
 /** A request exceeded the client `timeout`. */
 export class APITimeoutError extends InfluenceError {
   override name = "APITimeoutError";
+}
+
+/** Parses a Retry-After value (delta seconds or HTTP date) into seconds. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return undefined;
+  return Math.max(0, Math.ceil((date - now) / 1000));
 }
 
 interface ParsedErrorBody {
@@ -112,7 +129,7 @@ function readErrorBody(body: unknown): ParsedErrorBody {
   };
 }
 
-function hintFor(status: number, code: string): string | undefined {
+function hintFor(status: number, code: string, extra: { retryAfter?: number }): string | undefined {
   switch (code) {
     case "api_key_in_query":
       return "Send the key in the Authorization header only, never in the URL.";
@@ -128,6 +145,9 @@ function hintFor(status: number, code: string): string | undefined {
   if (status === 403 && code.startsWith("org_")) {
     return `The org is ${code.slice(4).replace(/_/g, " ")}, so the API refuses its calls until it is restored.`;
   }
+  if (status === 429 && extra.retryAfter !== undefined) {
+    return `Retry after ${extra.retryAfter} s.`;
+  }
   return undefined;
 }
 
@@ -141,7 +161,12 @@ function formatMessage(status: number, code: string, serverMessage: string | und
 export function makeAPIError(status: number, body: unknown, headers: Headers): APIError {
   const parsed = readErrorBody(body);
   const code = parsed.code ?? `http_${status}`;
-  const hint = hintFor(status, code);
+  const bodyRetryAfter = parsed.details.retryAfterSeconds;
+  const retryAfter =
+    status === 429
+      ? parseRetryAfter(headers.get("retry-after")) ?? (typeof bodyRetryAfter === "number" ? bodyRetryAfter : undefined)
+      : undefined;
+  const hint = hintFor(status, code, retryAfter === undefined ? {} : { retryAfter });
   const init: APIErrorInit = {
     status,
     code,
@@ -156,7 +181,7 @@ export function makeAPIError(status: number, body: unknown, headers: Headers): A
   if (status === 404) return new NotFoundError(init);
   if (status === 409) return new ConflictError(init);
   if (status === 422) return new UnprocessableEntityError(init);
-  if (status === 429) return new RateLimitError(init);
+  if (status === 429) return new RateLimitError(init, retryAfter);
   if (status >= 500) return new InternalServerError(init);
   return new APIError(init);
 }

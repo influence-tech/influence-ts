@@ -19,6 +19,12 @@ export interface ClientOptions {
   baseURL?: string;
   /** Time limit of one HTTP request, in milliseconds. Default 60000. */
   timeout?: number;
+  /** Retries after a network error, a timeout, a 408, a 429 or a 5xx. Default 2. */
+  maxRetries?: number;
+  /** First retry delay in milliseconds, doubled on each retry (with jitter). Default 500. */
+  retryBaseDelay?: number;
+  /** Upper bound of a computed retry delay, in milliseconds. Default 8000. */
+  retryMaxDelay?: number;
   /** Extra headers sent with every API request. */
   headers?: Record<string, string>;
   /** A fetch implementation. Default: the global fetch. */
@@ -73,6 +79,9 @@ export const DEFAULT_BASE_URL = "https://api.influence.tech";
 
 const DEFAULTS = {
   timeout: 60_000,
+  maxRetries: 2,
+  retryBaseDelay: 500,
+  retryMaxDelay: 8_000,
 } as const;
 
 function checkApiKey(apiKey: string | undefined): string {
@@ -129,6 +138,9 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     apiKey,
     baseURL: checkBaseURL(options.baseURL ?? DEFAULT_BASE_URL),
     timeout: checkNumber("timeout", options.timeout, DEFAULTS.timeout, 1),
+    maxRetries: checkNumber("maxRetries", options.maxRetries, DEFAULTS.maxRetries, 0, true),
+    retryBaseDelay: checkNumber("retryBaseDelay", options.retryBaseDelay, DEFAULTS.retryBaseDelay, 0),
+    retryMaxDelay: checkNumber("retryMaxDelay", options.retryMaxDelay, DEFAULTS.retryMaxDelay, 0),
     headers: { ...options.headers },
     fetch: options.fetch,
   });
