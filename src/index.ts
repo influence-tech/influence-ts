@@ -3,6 +3,7 @@ export {
   DEFAULT_BASE_URL,
   type ClientOptions,
   type RequestOptions,
+  type WaitOptions,
   type FindModelsParams,
   type InfluenceClient,
   type JobsResource,

@@ -1,6 +1,7 @@
-import { createTransport, type Transport, type TransportRequest } from "./core.js";
-import { InfluenceError } from "./errors.js";
+import { createTransport, sleep, type Transport, type TransportRequest } from "./core.js";
+import { APITimeoutError, InfluenceError } from "./errors.js";
 import {
+  isTerminalStatus,
   type Asset,
   type CreateJobRequest,
   type Job,
@@ -25,6 +26,10 @@ export interface ClientOptions {
   retryBaseDelay?: number;
   /** Upper bound of a computed retry delay, in milliseconds. Default 8000. */
   retryMaxDelay?: number;
+  /** Delay between two polls of `jobs.wait()`, in milliseconds. Default 2000. */
+  pollInterval?: number;
+  /** Default time budget of a wait, in milliseconds. Default 600000 (10 minutes). */
+  maxPollTime?: number;
   /** Extra headers sent with every API request. */
   headers?: Record<string, string>;
   /** A fetch implementation. Default: the global fetch. */
@@ -35,6 +40,13 @@ export interface ClientOptions {
 export interface RequestOptions {
   /** Aborts the call. */
   signal?: AbortSignal;
+}
+
+export interface WaitOptions extends RequestOptions {
+  /** Delay between two polls, in milliseconds. Default: the client's `pollInterval`. */
+  pollInterval?: number;
+  /** Time budget in milliseconds, then {@link APITimeoutError}. Default: the client's `maxPollTime`. */
+  timeout?: number;
 }
 
 export interface FindModelsParams {
@@ -53,6 +65,8 @@ export interface JobsResource {
   cancel(id: string, options?: RequestOptions): Promise<Job>;
   /** GET /v1/jobs: one page, newest first. */
   list(params?: ListJobsParams, options?: RequestOptions): Promise<JobList>;
+  /** Polls a job until it is completed, failed, canceled or expired, and returns it. */
+  wait(id: string, options?: WaitOptions): Promise<Job>;
 }
 
 export interface ModelsResource {
@@ -82,6 +96,8 @@ const DEFAULTS = {
   maxRetries: 2,
   retryBaseDelay: 500,
   retryMaxDelay: 8_000,
+  pollInterval: 2_000,
+  maxPollTime: 600_000,
 } as const;
 
 function checkApiKey(apiKey: string | undefined): string {
@@ -134,6 +150,8 @@ function pathId(kind: string, id: string): string {
 /** Creates a client. Several clients with different keys can live side by side. */
 export function createInfluenceClient(options: ClientOptions = {}): InfluenceClient {
   const apiKey = checkApiKey(options.apiKey);
+  const pollInterval = checkNumber("pollInterval", options.pollInterval, DEFAULTS.pollInterval, 1);
+  const maxPollTime = checkNumber("maxPollTime", options.maxPollTime, DEFAULTS.maxPollTime, 0);
   const transport: Transport = createTransport({
     apiKey,
     baseURL: checkBaseURL(options.baseURL ?? DEFAULT_BASE_URL),
@@ -178,6 +196,21 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     async list(params = {}, opts = {}) {
       const { limit, cursor, status } = params;
       return read<JobList>("/v1/jobs", opts.signal, { limit, cursor, status });
+    },
+
+    async wait(id, opts = {}) {
+      const interval = checkNumber("pollInterval", opts.pollInterval, pollInterval, 1);
+      const budget = checkNumber("timeout", opts.timeout, maxPollTime, 0);
+      const deadline = Date.now() + budget;
+      for (;;) {
+        const job = await jobs.get(id, { signal: opts.signal });
+        if (isTerminalStatus(job.status)) return job;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw new APITimeoutError(`Job ${job.id} is still ${job.status} after ${budget} ms`, { job });
+        }
+        await sleep(Math.min(interval, remaining));
+      }
     },
   };
 

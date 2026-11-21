@@ -69,6 +69,7 @@ describe("createInfluenceClient", () => {
     expect(() => createInfluenceClient({ apiKey: KEY, maxRetries: -1 })).toThrow(/maxRetries/);
     expect(() => createInfluenceClient({ apiKey: KEY, maxRetries: 1.5 })).toThrow(/maxRetries/);
     expect(() => createInfluenceClient({ apiKey: KEY, timeout: 0 })).toThrow(/timeout/);
+    expect(() => createInfluenceClient({ apiKey: KEY, pollInterval: Number.NaN })).toThrow(/pollInterval/);
   });
 
   it("explains a missing fetch implementation", async () => {

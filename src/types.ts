@@ -26,6 +26,15 @@ export const JOB_STATUSES = [
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+/** Statuses after which a job never changes again. */
+export const TERMINAL_JOB_STATUSES = ["completed", "failed", "canceled", "expired"] as const;
+export type TerminalJobStatus = (typeof TERMINAL_JOB_STATUSES)[number];
+
+/** True when the job reached a final status (completed, failed, canceled or expired). */
+export function isTerminalStatus(status: JobStatus): status is TerminalJobStatus {
+  return (TERMINAL_JOB_STATUSES as readonly string[]).includes(status);
+}
+
 /** Body of POST /v1/jobs. */
 export interface CreateJobRequest {
   /** A model id from `models.list()`. */

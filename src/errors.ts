@@ -1,3 +1,5 @@
+import type { Job } from "./types.js";
+
 /** Base class of every error this library throws. */
 export class InfluenceError extends Error {
   override name = "InfluenceError";
@@ -89,9 +91,16 @@ export class APIConnectionError extends InfluenceError {
   override name = "APIConnectionError";
 }
 
-/** A request exceeded the client `timeout`. */
+/** A request exceeded the client `timeout`, or `jobs.wait()` exceeded its time budget. */
 export class APITimeoutError extends InfluenceError {
   override name = "APITimeoutError";
+  /** For a wait that timed out: the last state of the job. */
+  readonly job: Job | undefined;
+
+  constructor(message: string, options: { cause?: unknown; job?: Job } = {}) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    this.job = options.job;
+  }
 }
 
 /** Parses a Retry-After value (delta seconds or HTTP date) into seconds. */
