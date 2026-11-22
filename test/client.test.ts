@@ -17,7 +17,7 @@ describe("createInfluenceClient", () => {
     expect(call?.url).not.toContain(KEY);
     expect(call?.headers.get("authorization")).toBe(`Bearer ${KEY}`);
     expect(call?.headers.get("user-agent")).toBe(`influence-ts/${VERSION}`);
-    expect(USER_AGENT).toBe("influence-ts/0.0.0");
+    expect(USER_AGENT).toBe("influence-ts/0.1.0");
     expect(call?.headers.get("accept")).toBe("application/json");
   });
 

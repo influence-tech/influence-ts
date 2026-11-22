@@ -1,6 +1,6 @@
 {
   "name": "@influence-tech/client",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript client for the Influence REST API: generation jobs, models and assets.",
   "keywords": [
     "influence",
@@ -27,7 +27,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=18"
@@ -35,7 +36,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^18.19.130",
