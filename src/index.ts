@@ -4,6 +4,7 @@ export {
   type ClientOptions,
   type RequestOptions,
   type WaitOptions,
+  type SubscribeOptions,
   type FindModelsParams,
   type InfluenceClient,
   type JobsResource,
@@ -23,6 +24,7 @@ export {
   InternalServerError,
   APIConnectionError,
   APITimeoutError,
+  JobFailedError,
   type APIErrorInit,
 } from "./errors.js";
 export { USER_AGENT } from "./core.js";

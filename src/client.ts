@@ -1,5 +1,5 @@
 import { createTransport, sleep, type Transport, type TransportRequest } from "./core.js";
-import { APITimeoutError, InfluenceError } from "./errors.js";
+import { APITimeoutError, InfluenceError, JobFailedError } from "./errors.js";
 import {
   isTerminalStatus,
   type Asset,
@@ -49,6 +49,12 @@ export interface WaitOptions extends RequestOptions {
   timeout?: number;
 }
 
+export interface SubscribeOptions extends WaitOptions {
+  mode: string;
+  input: Record<string, unknown>;
+  webhook?: string;
+}
+
 export interface FindModelsParams {
   /** Case-insensitive part of the model name. */
   name?: string;
@@ -85,6 +91,8 @@ export interface InfluenceClient {
   readonly jobs: JobsResource;
   readonly models: ModelsResource;
   readonly assets: AssetsResource;
+  /** Creates a job, waits for it, and returns it completed; throws {@link JobFailedError} otherwise. */
+  subscribe(model: string, options: SubscribeOptions): Promise<Job>;
   /** GET /v1/me: the calling key, its org and the credit balance. */
   me(options?: RequestOptions): Promise<Me>;
 }
@@ -240,6 +248,19 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     jobs,
     models,
     assets,
+
+    async subscribe(model, opts) {
+      const { mode, input, webhook, signal, pollInterval: interval, timeout } = opts;
+      const job = await jobs.create(
+        { model, mode, input, ...(webhook === undefined ? {} : { webhook }) },
+        { signal },
+      );
+      const done = isTerminalStatus(job.status)
+        ? job
+        : await jobs.wait(job.id, { pollInterval: interval, timeout, signal });
+      if (done.status !== "completed") throw new JobFailedError(done);
+      return done;
+    },
 
     async me(opts = {}) {
       return read<Me>("/v1/me", opts.signal);

@@ -103,6 +103,25 @@ export class APITimeoutError extends InfluenceError {
   }
 }
 
+/** `subscribe()` saw the job end as failed, canceled or expired. */
+export class JobFailedError extends InfluenceError {
+  override name = "JobFailedError";
+  /** The job in its final state. */
+  readonly job: Job;
+  /** The job's error code, or its status (`canceled`, `expired`) when it carries none. */
+  readonly code: string;
+  /** True when the same request may succeed if sent again. */
+  readonly retryable: boolean;
+
+  constructor(job: Job) {
+    const code = job.error?.code ?? job.status;
+    super(`Job ${job.id} ended as ${job.status}${code === job.status ? "" : ` (${code})`}`);
+    this.job = job;
+    this.code = code;
+    this.retryable = job.error?.retryable ?? false;
+  }
+}
+
 /** Parses a Retry-After value (delta seconds or HTTP date) into seconds. */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
   if (value === null) return undefined;

@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { APITimeoutError, type JobStatus } from "../src/index.js";
-import { JOB_ID, clientWith, completedJob, errorBody, job, json, mockFetch, type MockFetch } from "./helpers.js";
+import { APITimeoutError, JobFailedError, type JobStatus } from "../src/index.js";
+import {
+  ASSET_ID,
+  JOB_ID,
+  MODEL_ID,
+  clientWith,
+  completedJob,
+  errorBody,
+  job,
+  json,
+  mockFetch,
+  type MockFetch,
+} from "./helpers.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -86,5 +97,70 @@ describe("jobs.wait", () => {
     await vi.advanceTimersByTimeAsync(1_100);
     await expect(promise).resolves.toMatchObject({ status: "completed" });
     expect(mock.calls).toHaveLength(3);
+  });
+});
+
+describe("subscribe", () => {
+  const input = { prompt: "A paper boat drifting down a rainy street at dusk", duration: 5 };
+
+  it("creates the job, waits, and returns it completed", async () => {
+    const mock = mockFetch(
+      json(202, job({ webhook: "https://example.com/hooks/jobs" })),
+      json(200, job({ status: "processing" })),
+      json(200, completedJob()),
+    );
+    const promise = clientWith(mock).subscribe(MODEL_ID, {
+      mode: "t2v",
+      input,
+      webhook: "https://example.com/hooks/jobs",
+      pollInterval: 500,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const done = await promise;
+    expect(done.status).toBe("completed");
+    expect(done.outputs).toEqual([{ assetId: ASSET_ID, kind: "video" }]);
+    const [create, ...polls] = mock.calls;
+    expect(create?.method).toBe("POST");
+    expect(create?.body).toEqual({ model: MODEL_ID, mode: "t2v", input, webhook: "https://example.com/hooks/jobs" });
+    expect(polls.map((c) => c.url)).toEqual([
+      `https://api.influence.tech/v1/jobs/${JOB_ID}`,
+      `https://api.influence.tech/v1/jobs/${JOB_ID}`,
+    ]);
+  });
+
+  it("omits webhook from the body when not given", async () => {
+    const mock = mockFetch(json(202, job()), json(200, completedJob()));
+    const promise = clientWith(mock, { pollInterval: 10 }).subscribe(MODEL_ID, { mode: "t2v", input });
+    await vi.advanceTimersByTimeAsync(10);
+    await promise;
+    expect(mock.calls[0]?.body).toEqual({ model: MODEL_ID, mode: "t2v", input });
+  });
+
+  it("throws JobFailedError with the job's code and retryable for a failed job", async () => {
+    const failed = job({ status: "failed", error: { code: "provider_timeout", retryable: true }, completedAt: "2026-12-01T12:03:00.000Z" });
+    const mock = mockFetch(json(202, job()), json(200, failed));
+    const promise = clientWith(mock, { pollInterval: 10 }).subscribe(MODEL_ID, { mode: "t2v", input });
+    const error = promise.catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10);
+    const thrown = (await error) as JobFailedError;
+    expect(thrown).toBeInstanceOf(JobFailedError);
+    expect(thrown).toMatchObject({ code: "provider_timeout", retryable: true, job: failed });
+    expect(thrown.message).toBe(`Job ${JOB_ID} ended as failed (provider_timeout)`);
+  });
+
+  it.each<JobStatus>(["canceled", "expired"])("throws JobFailedError for a %s job", async (status) => {
+    const mock = mockFetch(json(202, job()), json(200, job({ status })));
+    const promise = clientWith(mock, { pollInterval: 10 }).subscribe(MODEL_ID, { mode: "t2v", input });
+    const error = promise.catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await error).toMatchObject({ name: "JobFailedError", code: status, retryable: false, job: { status } });
+  });
+
+  it("throws APITimeoutError when the job outlives `timeout`", async () => {
+    const mock = mockFetch(json(202, job()), json(200, job({ status: "processing" })), json(200, job({ status: "processing" })));
+    const promise = clientWith(mock).subscribe(MODEL_ID, { mode: "t2v", input, pollInterval: 1_000, timeout: 1_000 });
+    const settled = expect(promise).rejects.toBeInstanceOf(APITimeoutError);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settled;
   });
 });

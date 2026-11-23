@@ -29,20 +29,16 @@ const client = createInfluenceClient({ apiKey: process.env.INFLUENCE_API_KEY });
 
 const [model] = await client.models.find({ mode: "t2i" });
 
-const created = await client.jobs.create({
-  model: model.id,
+const job = await client.subscribe(model.id, {
   mode: "t2i",
   input: { prompt: "A lighthouse on a cliff at dawn, soft fog" },
 });
 
-const job = await client.jobs.wait(created.id);
-if (job.status === "completed") {
-  const asset = await client.assets.get(job.outputs[0].assetId);
-  console.log(asset.url, `${job.credits} credits`);
-}
+const asset = await client.assets.get(job.outputs[0].assetId);
+console.log(asset.url, `${job.credits} credits`);
 ```
 
-`jobs.wait()` polls the job until it is `completed`, `failed`, `canceled` or `expired`, and returns it in that state: check `job.status`. An asset's `url` is a short-lived signed URL, `null` until the file is ready.
+`subscribe()` creates the job, polls it until it ends, and returns it completed; if the job fails, is canceled or expires, it throws a `JobFailedError`. An asset's `url` is a short-lived signed URL, `null` until the file is ready.
 
 ## API keys
 
