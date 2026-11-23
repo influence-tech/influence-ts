@@ -32,6 +32,7 @@ export interface TransportRequest {
   path: string;
   query?: Record<string, string | number | undefined>;
   body?: unknown;
+  headers?: Record<string, string>;
   signal?: AbortSignal | undefined;
 }
 
@@ -95,6 +96,7 @@ export function createTransport(config: TransportConfig): Transport {
 
   function buildHeaders(req: TransportRequest): Headers {
     const headers = new Headers(config.headers);
+    for (const [name, value] of Object.entries(req.headers ?? {})) headers.set(name, value);
     headers.set("Accept", "application/json");
     headers.set("User-Agent", USER_AGENT);
     if (req.body !== undefined) headers.set("Content-Type", "application/json");

@@ -16,7 +16,7 @@ import {
 } from "./helpers.js";
 
 describe("jobs", () => {
-  it("create posts the body as JSON and returns the job", async () => {
+  it("create posts the body as JSON and returns the job with replayed=false on 202", async () => {
     const created = job({ webhook: "https://example.com/hooks/jobs" });
     const mock = mockFetch(json(202, created));
     const body = {
@@ -25,12 +25,24 @@ describe("jobs", () => {
       input: { prompt: "A paper boat drifting down a rainy street at dusk", duration: 5 },
       webhook: "https://example.com/hooks/jobs",
     };
-    await expect(clientWith(mock).jobs.create(body)).resolves.toEqual(created);
+    const result = await clientWith(mock).jobs.create(body, { idempotencyKey: "order-1234-render" });
+    expect(result).toEqual({ job: created, replayed: false });
     const [call] = mock.calls;
     expect(call?.method).toBe("POST");
     expect(call?.url).toBe("https://api.influence.tech/v1/jobs");
     expect(call?.body).toEqual(body);
     expect(call?.headers.get("content-type")).toBe("application/json");
+    expect(call?.headers.get("idempotency-key")).toBe("order-1234-render");
+  });
+
+  it("create reports replayed=true on a 200 replay", async () => {
+    const mock = mockFetch(json(200, job({ status: "processing" })));
+    const result = await clientWith(mock).jobs.create(
+      { model: MODEL_ID, mode: "t2i", input: { prompt: "x" } },
+      { idempotencyKey: "order-1234-render" },
+    );
+    expect(result.replayed).toBe(true);
+    expect(result.job.status).toBe("processing");
   });
 
   it("get reads one job", async () => {

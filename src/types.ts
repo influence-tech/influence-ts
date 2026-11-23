@@ -35,6 +35,9 @@ export function isTerminalStatus(status: JobStatus): status is TerminalJobStatus
   return (TERMINAL_JOB_STATUSES as readonly string[]).includes(status);
 }
 
+/** Format the API accepts for the `Idempotency-Key` header of POST /v1/jobs. */
+export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_.:-]{8,128}$/;
+
 /** Body of POST /v1/jobs. */
 export interface CreateJobRequest {
   /** A model id from `models.list()`. */

@@ -113,6 +113,7 @@ describe("subscribe", () => {
       mode: "t2v",
       input,
       webhook: "https://example.com/hooks/jobs",
+      idempotencyKey: "render-0001-final",
       pollInterval: 500,
     });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -122,6 +123,7 @@ describe("subscribe", () => {
     const [create, ...polls] = mock.calls;
     expect(create?.method).toBe("POST");
     expect(create?.body).toEqual({ model: MODEL_ID, mode: "t2v", input, webhook: "https://example.com/hooks/jobs" });
+    expect(create?.headers.get("idempotency-key")).toBe("render-0001-final");
     expect(polls.map((c) => c.url)).toEqual([
       `https://api.influence.tech/v1/jobs/${JOB_ID}`,
       `https://api.influence.tech/v1/jobs/${JOB_ID}`,
@@ -134,6 +136,14 @@ describe("subscribe", () => {
     await vi.advanceTimersByTimeAsync(10);
     await promise;
     expect(mock.calls[0]?.body).toEqual({ model: MODEL_ID, mode: "t2v", input });
+  });
+
+  it("does not poll a replayed job that is already completed", async () => {
+    const mock = mockFetch(json(200, completedJob()));
+    await expect(
+      clientWith(mock).subscribe(MODEL_ID, { mode: "t2v", input, idempotencyKey: "render-0001-final" }),
+    ).resolves.toMatchObject({ status: "completed" });
+    expect(mock.calls).toHaveLength(1);
   });
 
   it("throws JobFailedError with the job's code and retryable for a failed job", async () => {

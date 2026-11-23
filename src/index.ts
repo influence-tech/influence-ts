@@ -3,6 +3,8 @@ export {
   DEFAULT_BASE_URL,
   type ClientOptions,
   type RequestOptions,
+  type CreateJobOptions,
+  type CreateJobResult,
   type WaitOptions,
   type SubscribeOptions,
   type FindModelsParams,

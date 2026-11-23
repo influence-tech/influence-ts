@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { createTransport, sleep, type Transport, type TransportRequest } from "./core.js";
 import { APITimeoutError, InfluenceError, JobFailedError } from "./errors.js";
 import {
+  IDEMPOTENCY_KEY_PATTERN,
   isTerminalStatus,
   type Asset,
   type CreateJobRequest,
@@ -42,6 +44,21 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+export interface CreateJobOptions extends RequestOptions {
+  /**
+   * Makes the call safe to repeat: a second request with the same key returns the first job
+   * (`replayed: true`) instead of creating and billing another. Default: a random UUID, reused
+   * across the automatic retries of this call.
+   */
+  idempotencyKey?: string;
+}
+
+export interface CreateJobResult {
+  job: Job;
+  /** True when the API answered 200: an earlier request with the same idempotency key created the job. */
+  replayed: boolean;
+}
+
 export interface WaitOptions extends RequestOptions {
   /** Delay between two polls, in milliseconds. Default: the client's `pollInterval`. */
   pollInterval?: number;
@@ -53,6 +70,7 @@ export interface SubscribeOptions extends WaitOptions {
   mode: string;
   input: Record<string, unknown>;
   webhook?: string;
+  idempotencyKey?: string;
 }
 
 export interface FindModelsParams {
@@ -64,7 +82,7 @@ export interface FindModelsParams {
 
 export interface JobsResource {
   /** POST /v1/jobs: starts a job and holds its credits. */
-  create(body: CreateJobRequest, options?: RequestOptions): Promise<Job>;
+  create(body: CreateJobRequest, options?: CreateJobOptions): Promise<CreateJobResult>;
   /** GET /v1/jobs/{id}. */
   get(id: string, options?: RequestOptions): Promise<Job>;
   /** POST /v1/jobs/{id}/cancel: a queued job is canceled at once and its credits released. */
@@ -155,6 +173,15 @@ function pathId(kind: string, id: string): string {
   return encodeURIComponent(id);
 }
 
+function checkIdempotencyKey(key: string): string {
+  if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw new InfluenceError(
+      "Invalid idempotencyKey: use 8 to 128 characters among letters, digits and _ . : - (a UUID works).",
+    );
+  }
+  return key;
+}
+
 /** Creates a client. Several clients with different keys can live side by side. */
 export function createInfluenceClient(options: ClientOptions = {}): InfluenceClient {
   const apiKey = checkApiKey(options.apiKey);
@@ -181,12 +208,15 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
 
   const jobs: JobsResource = {
     async create(body, opts = {}) {
-      return call<Job>({
+      const idempotencyKey = checkIdempotencyKey(opts.idempotencyKey ?? randomUUID());
+      const res = await transport.request<Job>({
         method: "POST",
         path: "/v1/jobs",
         body,
+        headers: { "Idempotency-Key": idempotencyKey },
         signal: opts.signal,
       });
+      return { job: res.data, replayed: res.status === 200 };
     },
 
     async get(id, opts = {}) {
@@ -250,10 +280,10 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     assets,
 
     async subscribe(model, opts) {
-      const { mode, input, webhook, signal, pollInterval: interval, timeout } = opts;
-      const job = await jobs.create(
+      const { mode, input, webhook, idempotencyKey, signal, pollInterval: interval, timeout } = opts;
+      const { job } = await jobs.create(
         { model, mode, input, ...(webhook === undefined ? {} : { webhook }) },
-        { signal },
+        { idempotencyKey, signal },
       );
       const done = isTerminalStatus(job.status)
         ? job

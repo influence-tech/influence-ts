@@ -6,6 +6,7 @@ export const JOB_ID = "8d2e6f14-3c5a-4b7e-9f20-6a1d3c5e7b90";
 export const MODEL_ID = "3f1c2a9e-5b7d-4c8e-9a1f-2d6b8e4c7a10";
 export const ASSET_ID = "0c9b8a7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
 export const REQUEST_ID = "req_01JD8Y7K3M2N4P5Q6R7S8T9V0W";
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** One request as the mock fetch saw it. */
 export interface Call {

@@ -10,9 +10,11 @@ import {
   KEY,
   ME,
   MODEL_ID,
+  UUID,
   clientWith,
   errorBody,
   hang,
+  job,
   json,
   mockFetch,
   networkError,
@@ -147,4 +149,43 @@ describe("retries", () => {
     await expect(clientWith(mock, { maxRetries: 0 }).me()).rejects.toBeInstanceOf(InternalServerError);
     expect(mock.calls).toHaveLength(1);
   });
+});
+
+describe("idempotency", () => {
+  it("generates a UUID key and sends the same one on every retry of a create", async () => {
+    const mock = mockFetch(serverError(), networkError(), json(202, job()));
+    const promise = clientWith(mock, { maxRetries: 2 }).jobs.create(body);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toEqual({ job: job(), replayed: false });
+    const keys = mock.calls.map((c) => c.headers.get("idempotency-key"));
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(UUID);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("keeps a given key across retries, and reports the 200 replay", async () => {
+    const mock = mockFetch(serverError(), json(200, job({ status: "processing" })));
+    const promise = clientWith(mock, { maxRetries: 1 }).jobs.create(body, { idempotencyKey: "invoice-2026-0042" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(promise).resolves.toMatchObject({ replayed: true });
+    expect(mock.calls.map((c) => c.headers.get("idempotency-key"))).toEqual(["invoice-2026-0042", "invoice-2026-0042"]);
+  });
+
+  it("uses a new key for each separate create call", async () => {
+    const mock = mockFetch(json(202, job()), json(202, job()));
+    const client = clientWith(mock);
+    await client.jobs.create(body);
+    await client.jobs.create(body);
+    const [a, b] = mock.calls.map((c) => c.headers.get("idempotency-key"));
+    expect(a).not.toBe(b);
+  });
+
+  it.each(["short", "has space here", "x".repeat(129), "emoji-\u{1F600}-key"])(
+    "refuses the key %j before sending anything",
+    async (idempotencyKey) => {
+      const mock = mockFetch();
+      await expect(clientWith(mock).jobs.create(body, { idempotencyKey })).rejects.toThrow(/Invalid idempotencyKey/);
+      expect(mock.calls).toHaveLength(0);
+    },
+  );
 });
