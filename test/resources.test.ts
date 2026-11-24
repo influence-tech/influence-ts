@@ -84,6 +84,53 @@ describe("jobs", () => {
   });
 });
 
+describe("jobs.listAll", () => {
+  const ids = ["a", "b", "c", "d", "e"].map((c) => `${c.repeat(8)}-3c5a-4b7e-9f20-6a1d3c5e7b90`);
+
+  it("follows nextCursor across pages and keeps the filters", async () => {
+    const mock = mockFetch(
+      json(200, { object: "list", data: [job({ id: ids[0]! }), job({ id: ids[1]! })], nextCursor: "c1" }),
+      json(200, { object: "list", data: [job({ id: ids[2]! }), job({ id: ids[3]! })], nextCursor: "c2" }),
+      json(200, { object: "list", data: [job({ id: ids[4]! })], nextCursor: null }),
+    );
+    const seen: string[] = [];
+    for await (const j of clientWith(mock).jobs.listAll({ limit: 2, status: "queued" })) seen.push(j.id);
+    expect(seen).toEqual(ids);
+    expect(mock.calls.map((c) => new URL(c.url).search)).toEqual([
+      "?limit=2&status=queued",
+      "?limit=2&cursor=c1&status=queued",
+      "?limit=2&cursor=c2&status=queued",
+    ]);
+  });
+
+  it("stops after one empty page", async () => {
+    const mock = mockFetch(json(200, { object: "list", data: [], nextCursor: null }));
+    const seen: unknown[] = [];
+    for await (const j of clientWith(mock).jobs.listAll()) seen.push(j);
+    expect(seen).toEqual([]);
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("fetches lazily: breaking out does not load the next page", async () => {
+    const mock = mockFetch(
+      json(200, { object: "list", data: [job({ id: ids[0]! }), job({ id: ids[1]! })], nextCursor: "c1" }),
+    );
+    for await (const j of clientWith(mock).jobs.listAll()) {
+      expect(j.id).toBe(ids[0]);
+      break;
+    }
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("starts from a given cursor", async () => {
+    const mock = mockFetch(json(200, { object: "list", data: [job()], nextCursor: null }));
+    const seen: unknown[] = [];
+    for await (const j of clientWith(mock).jobs.listAll({ cursor: "c9" })) seen.push(j);
+    expect(seen).toHaveLength(1);
+    expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/jobs?cursor=c9");
+  });
+});
+
 describe("models", () => {
   const catalogue = {
     object: "list",

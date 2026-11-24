@@ -66,6 +66,9 @@ export interface WaitOptions extends RequestOptions {
   timeout?: number;
 }
 
+/** Filters of `jobs.listAll()`; `cursor` starts after a page already seen instead of at the newest job. */
+export type ListAllJobsParams = ListJobsParams & RequestOptions;
+
 export interface SubscribeOptions extends WaitOptions {
   mode: string;
   input: Record<string, unknown>;
@@ -89,6 +92,8 @@ export interface JobsResource {
   cancel(id: string, options?: RequestOptions): Promise<Job>;
   /** GET /v1/jobs: one page, newest first. */
   list(params?: ListJobsParams, options?: RequestOptions): Promise<JobList>;
+  /** Every job, page after page, following `nextCursor`. */
+  listAll(params?: ListAllJobsParams): AsyncGenerator<Job, void, undefined>;
   /** Polls a job until it is completed, failed, canceled or expired, and returns it. */
   wait(id: string, options?: WaitOptions): Promise<Job>;
 }
@@ -234,6 +239,16 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     async list(params = {}, opts = {}) {
       const { limit, cursor, status } = params;
       return read<JobList>("/v1/jobs", opts.signal, { limit, cursor, status });
+    },
+
+    async *listAll(params = {}) {
+      const { signal, ...query } = params;
+      let cursor = query.cursor;
+      do {
+        const page = await jobs.list({ ...query, cursor }, { signal });
+        yield* page.data;
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
     },
 
     async wait(id, opts = {}) {

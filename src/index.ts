@@ -6,6 +6,7 @@ export {
   type CreateJobOptions,
   type CreateJobResult,
   type WaitOptions,
+  type ListAllJobsParams,
   type SubscribeOptions,
   type FindModelsParams,
   type InfluenceClient,
