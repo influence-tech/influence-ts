@@ -151,6 +151,39 @@ describe("retries", () => {
   });
 });
 
+describe("abort", () => {
+  it("stops during the backoff and sends nothing more", async () => {
+    const mock = mockFetch(serverError(), json(200, ME));
+    const controller = new AbortController();
+    const promise = clientWith(mock, { maxRetries: 2 }).me({ signal: controller.signal });
+    const settled = expect(promise).rejects.toHaveProperty("name", "AbortError");
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await settled;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("cancels the request in flight, with the caller's reason, and does not retry it", async () => {
+    const mock = mockFetch(hang(), json(200, ME));
+    const controller = new AbortController();
+    const promise = clientWith(mock, { maxRetries: 2 }).me({ signal: controller.signal });
+    const settled = expect(promise).rejects.toBe("user left");
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort("user left");
+    await settled;
+    expect(mock.calls[0]?.signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("sends nothing when the signal is already aborted", async () => {
+    const mock = mockFetch(json(200, ME));
+    await expect(clientWith(mock).me({ signal: AbortSignal.abort() })).rejects.toHaveProperty("name", "AbortError");
+    expect(mock.calls).toHaveLength(0);
+  });
+});
+
 describe("idempotency", () => {
   it("generates a UUID key and sends the same one on every retry of a create", async () => {
     const mock = mockFetch(serverError(), networkError(), json(202, job()));

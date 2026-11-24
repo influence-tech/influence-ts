@@ -86,6 +86,18 @@ describe("jobs.wait", () => {
     await settled;
   });
 
+  it("stops at once on abort, between two polls", async () => {
+    const mock = mockFetch(json(200, job()), json(200, completedJob()));
+    const controller = new AbortController();
+    const promise = clientWith(mock).jobs.wait(JOB_ID, { pollInterval: 1_000, signal: controller.signal });
+    const settled = expect(promise).rejects.toHaveProperty("name", "AbortError");
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await settled;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mock.calls).toHaveLength(1);
+  });
+
   it("rides out a transient 503 while polling when retries are on", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const mock = mockFetch(
@@ -172,5 +184,23 @@ describe("subscribe", () => {
     const settled = expect(promise).rejects.toBeInstanceOf(APITimeoutError);
     await vi.advanceTimersByTimeAsync(1_000);
     await settled;
+  });
+
+  it("stops on abort while waiting", async () => {
+    const mock = mockFetch(json(202, job()), json(200, job({ status: "processing" })));
+    const controller = new AbortController();
+    const promise = clientWith(mock).subscribe(MODEL_ID, {
+      mode: "t2v",
+      input,
+      pollInterval: 1_000,
+      signal: controller.signal,
+    });
+    const settled = expect(promise).rejects.toHaveProperty("name", "AbortError");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mock.calls).toHaveLength(2);
+    controller.abort();
+    await settled;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mock.calls).toHaveLength(2);
   });
 });

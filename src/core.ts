@@ -46,9 +46,23 @@ export interface Transport {
   request<T>(req: TransportRequest): Promise<TransportResponse<T>>;
 }
 
-/** Resolves after `ms`. */
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function isRetryableStatus(status: number): boolean {
@@ -119,6 +133,7 @@ export function createTransport(config: TransportConfig): Transport {
       controller.abort();
     }, config.timeout);
     const failure = (error: unknown): unknown => {
+      if (signal?.aborted) return signal.reason;
       if (timedOut) return new APITimeoutError(`Request timed out after ${config.timeout} ms`, { cause: error });
       return new APIConnectionError(`Connection error: ${describe(error)}`, { cause: error });
     };
@@ -156,12 +171,13 @@ export function createTransport(config: TransportConfig): Transport {
     const init: RequestInit = { method: req.method, headers: buildHeaders(req) };
     if (req.body !== undefined) init.body = JSON.stringify(req.body);
     for (let retry = 0; ; retry++) {
+      if (req.signal?.aborted) throw req.signal.reason;
       try {
         return await attempt<T>(url, init, req);
       } catch (error) {
         const delay = retry < config.maxRetries ? retryDelay(error, retry) : undefined;
         if (delay === undefined) throw error;
-        await sleep(delay);
+        await sleep(delay, req.signal);
       }
     }
   }

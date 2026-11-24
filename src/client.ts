@@ -40,7 +40,7 @@ export interface ClientOptions {
 
 /** Per-call options. */
 export interface RequestOptions {
-  /** Aborts the call. */
+  /** Aborts the call, including its retries and waits. */
   signal?: AbortSignal;
 }
 
@@ -262,7 +262,7 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
         if (remaining <= 0) {
           throw new APITimeoutError(`Job ${job.id} is still ${job.status} after ${budget} ms`, { job });
         }
-        await sleep(Math.min(interval, remaining));
+        await sleep(Math.min(interval, remaining), opts.signal);
       }
     },
   };
