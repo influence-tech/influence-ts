@@ -33,3 +33,21 @@ export {
 export { USER_AGENT } from "./core.js";
 export * from "./types.js";
 export { VERSION } from "./version.js";
+export { WebhookVerificationError } from "./webhooks.js";
+export type {
+  EventType,
+  WebhookEvent,
+  JobCompletedEvent,
+  JobFailedEvent,
+  AssetReadyEvent,
+  BotRunFinishedEvent,
+  AgentRunFinishedEvent,
+  WebhookTestEvent,
+  JobEventData,
+  AssetReadyEventData,
+  WebhookTestEventData,
+  RawBody,
+  VerifyOptions,
+} from "./webhooks.js";
+/** Signature checks and typed events for the API's outgoing notifications. */
+export * as webhooks from "./webhooks.js";

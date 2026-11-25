@@ -1,14 +1,15 @@
 {
   "name": "@influence-tech/client",
   "version": "0.1.0",
-  "description": "TypeScript client for the Influence REST API: generation jobs, models and assets.",
+  "description": "TypeScript client for the Influence REST API: generation jobs, models, assets and signed webhook notifications.",
   "keywords": [
     "influence",
     "ai",
     "image-generation",
     "video-generation",
     "api-client",
-    "sdk"
+    "sdk",
+    "webhooks"
   ],
   "homepage": "https://influence.tech/api",
   "bugs": {
