@@ -36,6 +36,8 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** A fetch implementation. Default: the global fetch. */
   fetch?: typeof fetch;
+  /** Allow running in a browser, which exposes the API key to every visitor. Default false. */
+  dangerouslyAllowBrowser?: boolean;
 }
 
 /** Per-call options. */
@@ -135,6 +137,11 @@ function envApiKey(): string | undefined {
   return typeof process === "undefined" ? undefined : process.env?.INFLUENCE_API_KEY;
 }
 
+function isBrowser(): boolean {
+  const g = globalThis as Record<string, unknown>;
+  return typeof g.window !== "undefined" && typeof g.document !== "undefined";
+}
+
 function checkApiKey(apiKey: string | undefined): string {
   if (apiKey === undefined) {
     throw new InfluenceError("Missing API key: pass apiKey to createInfluenceClient() or set INFLUENCE_API_KEY.");
@@ -193,7 +200,13 @@ function checkIdempotencyKey(key: string): string {
 
 /** Creates a client. Several clients with different keys can live side by side. */
 export function createInfluenceClient(options: ClientOptions = {}): InfluenceClient {
+  if (isBrowser() && options.dangerouslyAllowBrowser !== true) {
+    throw new InfluenceError(
+      "Refusing to run in a browser: it would expose your API key to every visitor. Call the API from your server, or set dangerouslyAllowBrowser: true if you understand the risk.",
+    );
+  }
   const apiKey = checkApiKey(options.apiKey ?? envApiKey());
+
   const pollInterval = checkNumber("pollInterval", options.pollInterval, DEFAULTS.pollInterval, 1);
   const maxPollTime = checkNumber("maxPollTime", options.maxPollTime, DEFAULTS.maxPollTime, 0);
   const transport: Transport = createTransport({
