@@ -162,7 +162,7 @@ function hintFor(status: number, code: string, extra: { retryAfter?: number }): 
     case "api_key_in_query":
       return "Send the key in the Authorization header only, never in the URL.";
     case "api_key_required":
-      return "Pass apiKey to createInfluenceClient().";
+      return "Pass apiKey to createInfluenceClient() or set INFLUENCE_API_KEY.";
     case "api_key_invalid":
       return "The key is unknown or revoked; create a new key in the dashboard.";
     case "forbidden":

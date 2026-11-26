@@ -1,5 +1,7 @@
 export {
   createInfluenceClient,
+  config,
+  influence,
   DEFAULT_BASE_URL,
   type ClientOptions,
   type RequestOptions,

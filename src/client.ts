@@ -14,9 +14,9 @@ import {
   type ModelList,
 } from "./types.js";
 
-/** Options of {@link createInfluenceClient}. */
+/** Options of {@link createInfluenceClient} and {@link config}. */
 export interface ClientOptions {
-  /** An org API key (`ik_live_...` or `ik_test_...`). */
+  /** An org API key (`ik_live_...` or `ik_test_...`). Default: the `INFLUENCE_API_KEY` environment variable. */
   apiKey?: string;
   /** API origin. Default `https://api.influence.tech`. */
   baseURL?: string;
@@ -131,9 +131,13 @@ const DEFAULTS = {
   maxPollTime: 600_000,
 } as const;
 
+function envApiKey(): string | undefined {
+  return typeof process === "undefined" ? undefined : process.env?.INFLUENCE_API_KEY;
+}
+
 function checkApiKey(apiKey: string | undefined): string {
   if (apiKey === undefined) {
-    throw new InfluenceError("Missing API key: pass apiKey to createInfluenceClient().");
+    throw new InfluenceError("Missing API key: pass apiKey to createInfluenceClient() or set INFLUENCE_API_KEY.");
   }
   if (typeof apiKey !== "string" || apiKey.trim() === "") {
     throw new InfluenceError("The API key is empty: pass an org API key (ik_live_... or ik_test_...).");
@@ -189,7 +193,7 @@ function checkIdempotencyKey(key: string): string {
 
 /** Creates a client. Several clients with different keys can live side by side. */
 export function createInfluenceClient(options: ClientOptions = {}): InfluenceClient {
-  const apiKey = checkApiKey(options.apiKey);
+  const apiKey = checkApiKey(options.apiKey ?? envApiKey());
   const pollInterval = checkNumber("pollInterval", options.pollInterval, DEFAULTS.pollInterval, 1);
   const maxPollTime = checkNumber("maxPollTime", options.maxPollTime, DEFAULTS.maxPollTime, 0);
   const transport: Transport = createTransport({
@@ -312,3 +316,37 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     },
   };
 }
+
+let configured: InfluenceClient | undefined;
+let fromEnv: { key: string | undefined; client: InfluenceClient } | undefined;
+
+/** Sets the options of the default {@link influence} client. Throws at once on an invalid key. */
+export function config(options: ClientOptions): void {
+  configured = createInfluenceClient(options);
+}
+
+function defaultClient(): InfluenceClient {
+  if (configured !== undefined) return configured;
+  const key = envApiKey();
+  if (fromEnv === undefined || fromEnv.key !== key) fromEnv = { key, client: createInfluenceClient() };
+  return fromEnv.client;
+}
+
+/**
+ * The default client. It uses the options of {@link config}, or else reads `INFLUENCE_API_KEY`
+ * on first use.
+ */
+export const influence: InfluenceClient = {
+  get jobs() {
+    return defaultClient().jobs;
+  },
+  get models() {
+    return defaultClient().models;
+  },
+  get assets() {
+    return defaultClient().assets;
+  },
+  // async, so a missing key rejects the returned promise instead of throwing synchronously.
+  subscribe: async (model, options) => defaultClient().subscribe(model, options),
+  me: async (options) => defaultClient().me(options),
+};
