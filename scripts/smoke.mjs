@@ -14,7 +14,7 @@ const HEADER = `t=${T},v1=${V1}`;
 const NOW = new Date(T * 1000);
 
 function check(format, pkg) {
-  assert.equal(pkg.VERSION, "0.1.0", `${format}: VERSION`);
+  assert.equal(pkg.VERSION, "0.2.0", `${format}: VERSION`);
   assert.equal(typeof pkg.createInfluenceClient, "function", `${format}: createInfluenceClient`);
   assert.equal(typeof pkg.influence.subscribe, "function", `${format}: influence`);
   const { webhooks } = pkg;
