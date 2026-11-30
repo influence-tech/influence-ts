@@ -91,7 +91,10 @@ export class APIConnectionError extends InfluenceError {
   override name = "APIConnectionError";
 }
 
-/** A request exceeded the client `timeout`, or `jobs.wait()` exceeded its time budget. */
+/**
+ * A request exceeded the client `timeout`, or `jobs.wait()`, `subscribe()` or
+ * `assets.download({ waitForUrl })` exceeded its time budget.
+ */
 export class APITimeoutError extends InfluenceError {
   override name = "APITimeoutError";
   /** For a wait that timed out: the last state of the job. */

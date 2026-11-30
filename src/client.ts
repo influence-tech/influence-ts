@@ -28,7 +28,7 @@ export interface ClientOptions {
   retryBaseDelay?: number;
   /** Upper bound of a computed retry delay, in milliseconds. Default 8000. */
   retryMaxDelay?: number;
-  /** Delay between two polls of `jobs.wait()`, in milliseconds. Default 2000. */
+  /** Delay between two polls of `jobs.wait()`, `subscribe()` and `assets.download()`, in milliseconds. Default 2000. */
   pollInterval?: number;
   /** Default time budget of a wait, in milliseconds. Default 600000 (10 minutes). */
   maxPollTime?: number;
@@ -85,6 +85,11 @@ export interface FindModelsParams {
   mode?: string;
 }
 
+export interface DownloadOptions extends RequestOptions {
+  /** While the asset has no URL yet, poll it (at `pollInterval`, up to `maxPollTime`) instead of throwing. */
+  waitForUrl?: boolean;
+}
+
 export interface JobsResource {
   /** POST /v1/jobs: starts a job and holds its credits. */
   create(body: CreateJobRequest, options?: CreateJobOptions): Promise<CreateJobResult>;
@@ -110,6 +115,8 @@ export interface ModelsResource {
 export interface AssetsResource {
   /** GET /v1/assets/{id}. */
   get(id: string, options?: RequestOptions): Promise<Asset>;
+  /** Fetches the asset's signed URL and returns its bytes. */
+  download(id: string, options?: DownloadOptions): Promise<ArrayBuffer>;
 }
 
 export interface InfluenceClient {
@@ -303,6 +310,25 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
   const assets: AssetsResource = {
     async get(id, opts = {}) {
       return read<Asset>(`/v1/assets/${pathId("asset", id)}`, opts.signal);
+    },
+
+    async download(id, opts = {}) {
+      const deadline = Date.now() + maxPollTime;
+      let asset = await assets.get(id, opts);
+      while (asset.url === null) {
+        if (opts.waitForUrl !== true) {
+          throw new InfluenceError(
+            `Asset ${asset.id} has no download URL yet (status ${asset.status}); pass { waitForUrl: true } to wait for it.`,
+          );
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw new APITimeoutError(`Asset ${asset.id} still has no download URL after ${maxPollTime} ms`);
+        }
+        await sleep(Math.min(pollInterval, remaining), opts.signal);
+        asset = await assets.get(id, opts);
+      }
+      return call<ArrayBuffer>({ method: "GET", path: asset.url, download: true, signal: opts.signal });
     },
   };
 

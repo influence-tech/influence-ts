@@ -11,6 +11,7 @@ export {
   type ListAllJobsParams,
   type SubscribeOptions,
   type FindModelsParams,
+  type DownloadOptions,
   type InfluenceClient,
   type JobsResource,
   type ModelsResource,

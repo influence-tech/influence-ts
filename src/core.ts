@@ -28,11 +28,13 @@ export interface TransportConfig {
 
 export interface TransportRequest {
   method: "GET" | "POST";
-  /** Path under the base URL (`/v1/jobs`). */
+  /** Path under the base URL (`/v1/jobs`), or the absolute URL to fetch when `download` is set. */
   path: string;
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Fetch an absolute signed URL and return its bytes, sending neither the key nor the custom headers. */
+  download?: boolean;
   signal?: AbortSignal | undefined;
 }
 
@@ -101,6 +103,7 @@ export function createTransport(config: TransportConfig): Transport {
   }
 
   function buildURL(req: TransportRequest): string {
+    if (req.download) return req.path;
     const url = new URL(config.baseURL + req.path);
     for (const [name, value] of Object.entries(req.query ?? {})) {
       if (value !== undefined) url.searchParams.set(name, String(value));
@@ -109,6 +112,7 @@ export function createTransport(config: TransportConfig): Transport {
   }
 
   function buildHeaders(req: TransportRequest): Headers {
+    if (req.download) return new Headers({ "User-Agent": USER_AGENT });
     const headers = new Headers(config.headers);
     for (const [name, value] of Object.entries(req.headers ?? {})) headers.set(name, value);
     headers.set("Accept", "application/json");
@@ -143,6 +147,15 @@ export function createTransport(config: TransportConfig): Transport {
         response = await fetchImpl(url, { ...init, signal: controller.signal });
       } catch (error) {
         throw failure(error);
+      }
+      if (response.ok && req.download) {
+        let bytes: ArrayBuffer;
+        try {
+          bytes = await response.arrayBuffer();
+        } catch (error) {
+          throw failure(error);
+        }
+        return { data: bytes as T, status: response.status, headers: response.headers };
       }
       let text: string;
       try {

@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { InfluenceError, NotFoundError } from "../src/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { APITimeoutError, InfluenceError, NotFoundError } from "../src/index.js";
 import {
   ASSET_ID,
   JOB_ID,
+  KEY,
   ME,
   MODEL_ID,
   asset,
@@ -14,6 +15,10 @@ import {
   mockFetch,
   model,
 } from "./helpers.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("jobs", () => {
   it("create posts the body as JSON and returns the job with replayed=false on 202", async () => {
@@ -158,12 +163,82 @@ describe("models", () => {
 });
 
 describe("assets", () => {
+  const bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18]);
+
   it("get reads one asset", async () => {
     const mock = mockFetch(json(200, asset()));
     await expect(clientWith(mock).assets.get(ASSET_ID)).resolves.toEqual(asset());
     expect(mock.calls[0]?.url).toBe(`https://api.influence.tech/v1/assets/${ASSET_ID}`);
   });
 
+  it("download fetches the signed URL without the API key and returns an ArrayBuffer", async () => {
+    const mock = mockFetch(json(200, asset()), new Response(bytes, { status: 200, headers: { "content-type": "video/mp4" } }));
+    const data = await clientWith(mock).assets.download(ASSET_ID);
+    expect(data).toBeInstanceOf(ArrayBuffer);
+    expect([...new Uint8Array(data)]).toEqual([...bytes]);
+    const download = mock.calls[1];
+    expect(download?.url).toBe(asset().url);
+    expect(download?.headers.get("authorization")).toBeNull();
+    expect(JSON.stringify([...(download?.headers.entries() ?? [])])).not.toContain(KEY);
+  });
+
+  it("download throws a clear error when the URL is not ready and waitForUrl is not set", async () => {
+    const mock = mockFetch(json(200, asset({ status: "processing", url: null })));
+    await expect(clientWith(mock).assets.download(ASSET_ID)).rejects.toThrow(/waitForUrl/);
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("download with waitForUrl polls until the asset has a URL", async () => {
+    vi.useFakeTimers();
+    const mock = mockFetch(
+      json(200, asset({ status: "processing", url: null })),
+      json(200, asset({ status: "processing", url: null })),
+      json(200, asset()),
+      new Response(bytes),
+    );
+    const promise = clientWith(mock, { pollInterval: 1_000 }).assets.download(ASSET_ID, { waitForUrl: true });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(mock.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mock.calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const data = await promise;
+    expect(data.byteLength).toBe(4);
+    expect(mock.calls).toHaveLength(4);
+  });
+
+  it("download with waitForUrl gives up after maxPollTime", async () => {
+    vi.useFakeTimers();
+    const pending = () => json(200, asset({ status: "processing", url: null }));
+    const mock = mockFetch(pending(), pending(), pending(), pending());
+    const promise = clientWith(mock, { pollInterval: 1_000, maxPollTime: 2_500 }).assets.download(ASSET_ID, {
+      waitForUrl: true,
+    });
+    const settled = expect(promise).rejects.toBeInstanceOf(APITimeoutError);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await settled;
+    expect(mock.calls).toHaveLength(4);
+  });
+
+  it("download with waitForUrl stops on abort", async () => {
+    vi.useFakeTimers();
+    const mock = mockFetch(json(200, asset({ status: "processing", url: null })));
+    const controller = new AbortController();
+    const promise = clientWith(mock).assets.download(ASSET_ID, { waitForUrl: true, signal: controller.signal });
+    const settled = expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort();
+    await settled;
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("download maps an expired signed URL to an APIError", async () => {
+    const mock = mockFetch(
+      json(200, asset()),
+      new Response("<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>", { status: 403 }),
+    );
+    await expect(clientWith(mock).assets.download(ASSET_ID)).rejects.toMatchObject({ status: 403 });
+  });
 });
 
 describe("me", () => {

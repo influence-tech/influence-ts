@@ -1,6 +1,6 @@
 # @influence-tech/client
 
-The official TypeScript client for the [Influence REST API](https://influence.tech/api). Generate images, video and audio with the models of the Influence catalogue, follow jobs to completion and verify the signed notifications the API sends to your server.
+The official TypeScript client for the [Influence REST API](https://influence.tech/api). Generate images, video and audio with the models of the Influence catalogue, follow jobs to completion, download their outputs and verify the signed notifications the API sends to your server.
 
 - Typed requests and responses that match REST v1 exactly.
 - No runtime dependencies: it uses the global `fetch`, `AbortController` and `node:crypto`.
@@ -25,22 +25,26 @@ export INFLUENCE_API_KEY="ik_test_..."
 ```
 
 ```ts
-import { createInfluenceClient } from "@influence-tech/client";
+import { influence } from "@influence-tech/client";
 
-const client = createInfluenceClient({ apiKey: process.env.INFLUENCE_API_KEY });
+const [model] = await influence.models.find({ mode: "t2i" });
 
-const [model] = await client.models.find({ mode: "t2i" });
-
-const job = await client.subscribe(model.id, {
+const job = await influence.subscribe(model.id, {
   mode: "t2i",
   input: { prompt: "A lighthouse on a cliff at dawn, soft fog" },
 });
 
-const asset = await client.assets.get(job.outputs[0].assetId);
-console.log(asset.url, `${job.credits} credits`);
+const image = await influence.assets.download(job.outputs[0].assetId, { waitForUrl: true });
+console.log(`${image.byteLength} bytes, ${job.credits} credits`);
 ```
 
-`subscribe()` creates the job, polls it until it ends, and returns it completed; if the job fails, is canceled or expires, it throws a `JobFailedError`. An asset's `url` is a short-lived signed URL, `null` until the file is ready.
+`influence` is a ready-made client that reads `INFLUENCE_API_KEY` on first use. `subscribe()` creates the job, polls it until it ends, and returns it completed; if the job fails, is canceled or expires, it throws a `JobFailedError`.
+
+CommonJS works the same way:
+
+```js
+const { influence } = require("@influence-tech/client");
+```
 
 ## API keys
 
