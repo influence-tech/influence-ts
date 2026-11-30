@@ -5,6 +5,7 @@ import {
   BadRequestError,
   ConflictError,
   InfluenceError,
+  InsufficientCreditsError,
   InternalServerError,
   NotFoundError,
   PermissionDeniedError,
@@ -15,9 +16,16 @@ import { JOB_ID, MODEL_ID, REQUEST_ID, clientWith, errorBody, json, mockFetch } 
 
 const createBody = { model: MODEL_ID, mode: "t2v", input: { prompt: "A paper boat" }, webhook: "https://example.com/hooks" };
 
-async function failWith(response: Response, run: "create" | "get" = "get"): Promise<APIError> {
+async function failWith(response: Response, run: "create" | "get" | "me" | "assets" = "get"): Promise<APIError> {
   const client = clientWith(mockFetch(response));
-  const call = run === "create" ? client.jobs.create(createBody) : client.jobs.get(JOB_ID);
+  const call =
+    run === "create"
+      ? client.jobs.create(createBody)
+      : run === "me"
+        ? client.me()
+        : run === "assets"
+          ? client.assets.get(JOB_ID)
+          : client.jobs.get(JOB_ID);
   const error = await call.catch((e: unknown) => e);
   expect(error).toBeInstanceOf(APIError);
   expect(error).toBeInstanceOf(InfluenceError);
@@ -56,9 +64,35 @@ describe("error classes by status", () => {
     expect(error.message).toMatch(/revoked/);
   });
 
-  it("403 forbidden and org_suspended -> PermissionDeniedError", async () => {
-    const role = await failWith(json(403, errorBody("forbidden", "Your org role does not allow this")));
+  it("402 insufficient_credits -> InsufficientCreditsError", async () => {
+    const error = await failWith(
+      json(402, errorBody("insufficient_credits", "Not enough credits", { details: { needed: 105, available: 40 } })),
+      "create",
+    );
+    expect(error).toBeInstanceOf(InsufficientCreditsError);
+    expect(error.details).toEqual({ details: { needed: 105, available: 40 } });
+    expect(error.message).toMatch(/Top up/);
+  });
+
+  it("403 insufficient_scope -> PermissionDeniedError with the missing scope", async () => {
+    const error = await failWith(
+      json(403, errorBody("insufficient_scope", "This key lacks a scope", { scope: "jobs:write" })),
+      "create",
+    );
+    expect(error).toBeInstanceOf(PermissionDeniedError);
+    expect((error as PermissionDeniedError).missingScope).toBe("jobs:write");
+    expect(error.message).toMatch(/"jobs:write"/);
+  });
+
+  it("403 insufficient_scope without a scope field -> missingScope from the operation", async () => {
+    const error = await failWith(json(403, errorBody("insufficient_scope", "This key lacks a scope")), "assets");
+    expect((error as PermissionDeniedError).missingScope).toBe("assets:read");
+  });
+
+  it("403 forbidden and org_suspended -> PermissionDeniedError without missingScope", async () => {
+    const role = await failWith(json(403, errorBody("forbidden", "Your org role does not allow this")), "me");
     expect(role).toBeInstanceOf(PermissionDeniedError);
+    expect((role as PermissionDeniedError).missingScope).toBeUndefined();
     expect(role.message).toMatch(/org role/);
     const org = await failWith(json(403, errorBody("org_suspended", "The org is suspended")));
     expect(org).toBeInstanceOf(PermissionDeniedError);

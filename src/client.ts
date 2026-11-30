@@ -4,6 +4,7 @@ import { APITimeoutError, InfluenceError, JobFailedError } from "./errors.js";
 import {
   IDEMPOTENCY_KEY_PATTERN,
   isTerminalStatus,
+  type ApiKeyScope,
   type Asset,
   type CreateJobRequest,
   type Job,
@@ -231,8 +232,8 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     return (await transport.request<T>(req)).data;
   }
 
-  function read<T>(path: string, signal: AbortSignal | undefined, query?: TransportRequest["query"]) {
-    return call<T>({ method: "GET", path, signal, ...(query === undefined ? {} : { query }) });
+  function read<T>(path: string, scope: ApiKeyScope, signal: AbortSignal | undefined, query?: TransportRequest["query"]) {
+    return call<T>({ method: "GET", path, scope, signal, ...(query === undefined ? {} : { query }) });
   }
 
   const jobs: JobsResource = {
@@ -243,26 +244,28 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
         path: "/v1/jobs",
         body,
         headers: { "Idempotency-Key": idempotencyKey },
+        scope: "jobs:write",
         signal: opts.signal,
       });
       return { job: res.data, replayed: res.status === 200 };
     },
 
     async get(id, opts = {}) {
-      return read<Job>(`/v1/jobs/${pathId("job", id)}`, opts.signal);
+      return read<Job>(`/v1/jobs/${pathId("job", id)}`, "jobs:read", opts.signal);
     },
 
     async cancel(id, opts = {}) {
       return call<Job>({
         method: "POST",
         path: `/v1/jobs/${pathId("job", id)}/cancel`,
+        scope: "jobs:write",
         signal: opts.signal,
       });
     },
 
     async list(params = {}, opts = {}) {
       const { limit, cursor, status } = params;
-      return read<JobList>("/v1/jobs", opts.signal, { limit, cursor, status });
+      return read<JobList>("/v1/jobs", "jobs:read", opts.signal, { limit, cursor, status });
     },
 
     async *listAll(params = {}) {
@@ -293,7 +296,7 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
 
   const models: ModelsResource = {
     async list(opts = {}) {
-      return read<ModelList>("/v1/models", opts.signal);
+      return read<ModelList>("/v1/models", "models:read", opts.signal);
     },
 
     async find(params = {}, opts = {}) {
@@ -309,7 +312,7 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
 
   const assets: AssetsResource = {
     async get(id, opts = {}) {
-      return read<Asset>(`/v1/assets/${pathId("asset", id)}`, opts.signal);
+      return read<Asset>(`/v1/assets/${pathId("asset", id)}`, "assets:read", opts.signal);
     },
 
     async download(id, opts = {}) {
@@ -351,7 +354,7 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     },
 
     async me(opts = {}) {
-      return read<Me>("/v1/me", opts.signal);
+      return read<Me>("/v1/me", "account:read", opts.signal);
     },
   };
 }

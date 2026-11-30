@@ -79,7 +79,8 @@ Every error extends `InfluenceError`. When the API answers with an error status,
 | -------------------------- | ------ | ------------- |
 | `BadRequestError`          | 400    | `validation_failed`, `api_key_in_query` |
 | `AuthenticationError`      | 401    | `api_key_required`, `api_key_invalid` |
-| `PermissionDeniedError`    | 403    | `insufficient_scope`, `forbidden`, `org_<status>` |
+| `InsufficientCreditsError` | 402    | `insufficient_credits` |
+| `PermissionDeniedError`    | 403    | `insufficient_scope` (see `missingScope`), `forbidden`, `org_<status>` |
 | `NotFoundError`            | 404    | unknown job, asset or model |
 | `ConflictError`            | 409    | `job_webhook_secret_required` |
 | `UnprocessableEntityError` | 422    | `prompt_blocked`, `webhook_target_forbidden`, invalid mode or input |
@@ -101,13 +102,19 @@ Other errors:
 import {
   APIError,
   ConflictError,
+  InsufficientCreditsError,
+  PermissionDeniedError,
   RateLimitError,
 } from "@influence-tech/client";
 
 try {
   await client.jobs.create({ model, mode: "t2v", input, webhook: "https://example.com/hooks" });
 } catch (error) {
-  if (error instanceof ConflictError && error.code === "job_webhook_secret_required") {
+  if (error instanceof InsufficientCreditsError) {
+    console.error("Top up the balance first.");
+  } else if (error instanceof PermissionDeniedError && error.missingScope) {
+    console.error(`This key needs the ${error.missingScope} scope.`);
+  } else if (error instanceof ConflictError && error.code === "job_webhook_secret_required") {
     console.error(error.message);
   } else if (error instanceof RateLimitError) {
     console.error(`Rate limited, retry in ${error.retryAfter} s.`);

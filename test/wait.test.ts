@@ -203,4 +203,12 @@ describe("subscribe", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(mock.calls).toHaveLength(2);
   });
+
+  it("passes API errors of the create through", async () => {
+    const mock = mockFetch(json(402, errorBody("insufficient_credits", "Not enough credits")));
+    await expect(clientWith(mock).subscribe(MODEL_ID, { mode: "t2v", input })).rejects.toMatchObject({
+      name: "InsufficientCreditsError",
+      status: 402,
+    });
+  });
 });

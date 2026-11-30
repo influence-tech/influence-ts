@@ -7,6 +7,7 @@ import {
   makeAPIError,
   parseRetryAfter,
 } from "./errors.js";
+import type { ApiKeyScope } from "./types.js";
 import { VERSION } from "./version.js";
 
 /** Sent on every request. */
@@ -35,6 +36,8 @@ export interface TransportRequest {
   headers?: Record<string, string>;
   /** Fetch an absolute signed URL and return its bytes, sending neither the key nor the custom headers. */
   download?: boolean;
+  /** Scope the operation needs, reported by PermissionDeniedError when the API does not name it. */
+  scope?: ApiKeyScope;
   signal?: AbortSignal | undefined;
 }
 
@@ -164,7 +167,7 @@ export function createTransport(config: TransportConfig): Transport {
         throw failure(error);
       }
       if (!response.ok) {
-        throw makeAPIError(response.status, parseErrorPayload(text), response.headers);
+        throw makeAPIError(response.status, parseErrorPayload(text), response.headers, req.scope);
       }
       let data: T;
       try {

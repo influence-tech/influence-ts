@@ -22,6 +22,7 @@ export {
   APIError,
   BadRequestError,
   AuthenticationError,
+  InsufficientCreditsError,
   PermissionDeniedError,
   NotFoundError,
   ConflictError,

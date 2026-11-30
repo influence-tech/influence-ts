@@ -1,4 +1,4 @@
-import type { Job } from "./types.js";
+import { API_KEY_SCOPES, type ApiKeyScope, type Job } from "./types.js";
 
 /** Base class of every error this library throws. */
 export class InfluenceError extends Error {
@@ -49,9 +49,21 @@ export class AuthenticationError extends APIError {
   override name = "AuthenticationError";
 }
 
+/** 402: the org's balance does not cover the job. */
+export class InsufficientCreditsError extends APIError {
+  override name = "InsufficientCreditsError";
+}
+
 /** 403: the key lacks a scope, its creator's org role forbids the call, or the org is restricted. */
 export class PermissionDeniedError extends APIError {
   override name = "PermissionDeniedError";
+  /** For `insufficient_scope`: the scope the call needs. */
+  readonly missingScope: ApiKeyScope | undefined;
+
+  constructor(init: APIErrorInit, missingScope: ApiKeyScope | undefined) {
+    super(init);
+    this.missingScope = missingScope;
+  }
 }
 
 /** 404: no such job, asset or model in the org. */
@@ -160,7 +172,11 @@ function readErrorBody(body: unknown): ParsedErrorBody {
   };
 }
 
-function hintFor(status: number, code: string, extra: { retryAfter?: number }): string | undefined {
+function isScope(value: unknown): value is ApiKeyScope {
+  return typeof value === "string" && (API_KEY_SCOPES as readonly string[]).includes(value);
+}
+
+function hintFor(status: number, code: string, extra: { scope?: ApiKeyScope; retryAfter?: number }): string | undefined {
   switch (code) {
     case "api_key_in_query":
       return "Send the key in the Authorization header only, never in the URL.";
@@ -168,6 +184,12 @@ function hintFor(status: number, code: string, extra: { retryAfter?: number }): 
       return "Pass apiKey to createInfluenceClient() or set INFLUENCE_API_KEY.";
     case "api_key_invalid":
       return "The key is unknown or revoked; create a new key in the dashboard.";
+    case "insufficient_credits":
+      return "Top up the org's credit balance (1 credit = 0.01 USD) and retry.";
+    case "insufficient_scope":
+      return extra.scope
+        ? `The key lacks the "${extra.scope}" scope; use a key that has it.`
+        : "The key lacks the scope this call needs.";
     case "forbidden":
       return "The org role of the member who created the key does not allow this call.";
     default:
@@ -189,15 +211,22 @@ function formatMessage(status: number, code: string, serverMessage: string | und
 }
 
 /** Builds the error class matching an HTTP status and an error body. */
-export function makeAPIError(status: number, body: unknown, headers: Headers): APIError {
+export function makeAPIError(status: number, body: unknown, headers: Headers, scope?: ApiKeyScope): APIError {
   const parsed = readErrorBody(body);
   const code = parsed.code ?? `http_${status}`;
+  const missingScope =
+    status === 403 && code === "insufficient_scope"
+      ? [parsed.details.missingScope, parsed.details.scope, parsed.details.requiredScope].find(isScope) ?? scope
+      : undefined;
   const bodyRetryAfter = parsed.details.retryAfterSeconds;
   const retryAfter =
     status === 429
       ? parseRetryAfter(headers.get("retry-after")) ?? (typeof bodyRetryAfter === "number" ? bodyRetryAfter : undefined)
       : undefined;
-  const hint = hintFor(status, code, retryAfter === undefined ? {} : { retryAfter });
+  const hint = hintFor(status, code, {
+    ...(missingScope === undefined ? {} : { scope: missingScope }),
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  });
   const init: APIErrorInit = {
     status,
     code,
@@ -208,7 +237,8 @@ export function makeAPIError(status: number, body: unknown, headers: Headers): A
   };
   if (status === 400) return new BadRequestError(init);
   if (status === 401) return new AuthenticationError(init);
-  if (status === 403) return new PermissionDeniedError(init);
+  if (status === 402) return new InsufficientCreditsError(init);
+  if (status === 403) return new PermissionDeniedError(init, missingScope);
   if (status === 404) return new NotFoundError(init);
   if (status === 409) return new ConflictError(init);
   if (status === 422) return new UnprocessableEntityError(init);
