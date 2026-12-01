@@ -105,19 +105,25 @@ describe("error classes by status", () => {
     expect(error.status).toBe(404);
   });
 
-  it("409 job_webhook_secret_required -> ConflictError", async () => {
+  it("409 job_webhook_secret_required -> ConflictError that explains the job webhook secret", async () => {
     const error = await failWith(
       json(409, errorBody("job_webhook_secret_required", "The org has no job webhook secret")),
       "create",
     );
     expect(error).toBeInstanceOf(ConflictError);
     expect(error.code).toBe("job_webhook_secret_required");
+    expect(error.message).toMatch(/Create the org's job webhook secret first/);
   });
 
-  it("422 prompt_blocked -> UnprocessableEntityError", async () => {
+  it("422 prompt_blocked and webhook_target_forbidden -> UnprocessableEntityError with an explanation", async () => {
     const blocked = await failWith(json(422, errorBody("prompt_blocked", "The prompt was blocked by moderation")), "create");
     expect(blocked).toBeInstanceOf(UnprocessableEntityError);
-    expect(blocked.code).toBe("prompt_blocked");
+    expect(blocked.message).toMatch(/Moderation blocked/);
+    const target = await failWith(json(422, errorBody("webhook_target_forbidden", "Webhook target is not allowed")), "create");
+    expect(target).toBeInstanceOf(UnprocessableEntityError);
+    expect(target.message).toMatch(/private or loopback/);
+    const mode = await failWith(json(422, errorBody("mode_mismatch", "The model has no mode t2v")), "create");
+    expect(mode.message).toMatch(/inputSchema/);
   });
 
   it("429 rate_limited -> RateLimitError with retryAfter from the header", async () => {

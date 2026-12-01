@@ -71,7 +71,7 @@ export class NotFoundError extends APIError {
   override name = "NotFoundError";
 }
 
-/** 409: the request conflicts with the org's state. */
+/** 409: the request conflicts with the org's state (job_webhook_secret_required...). */
 export class ConflictError extends APIError {
   override name = "ConflictError";
 }
@@ -192,11 +192,20 @@ function hintFor(status: number, code: string, extra: { scope?: ApiKeyScope; ret
         : "The key lacks the scope this call needs.";
     case "forbidden":
       return "The org role of the member who created the key does not allow this call.";
+    case "job_webhook_secret_required":
+      return "This job sets a webhook, and job notifications are signed with the org's job webhook secret, which does not exist yet. Create the org's job webhook secret first (dashboard, webhook settings), then retry; or drop `webhook` and poll with jobs.wait().";
+    case "prompt_blocked":
+      return "Moderation blocked this input; change the prompt or the media and retry.";
+    case "webhook_target_forbidden":
+      return "The webhook URL points to a private or loopback address; use a public HTTPS endpoint.";
     default:
       break;
   }
   if (status === 403 && code.startsWith("org_")) {
     return `The org is ${code.slice(4).replace(/_/g, " ")}, so the API refuses its calls until it is restored.`;
+  }
+  if (status === 422) {
+    return "Check `mode` and `input` against the model's inputSchema from models.list(); details.issues lists the problems when the API sends them.";
   }
   if (status === 429 && extra.retryAfter !== undefined) {
     return `Retry after ${extra.retryAfter} s.`;

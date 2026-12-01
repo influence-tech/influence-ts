@@ -88,7 +88,7 @@ Every error extends `InfluenceError`. When the API answers with an error status,
 | `InternalServerError`      | 5xx    | |
 | `APIError`                 | other  | |
 
-An `APIError` has `status`, `code` (the API's stable machine code, or `http_<status>` when the body has none), `message`, `requestId` (quote it to support), `details` (the other fields of the error body, such as `issues`) and `headers`. For known codes the message adds what to do next; for example, `api_key_in_query` tells you to send the key in the `Authorization` header only.
+An `APIError` has `status`, `code` (the API's stable machine code, or `http_<status>` when the body has none), `message`, `requestId` (quote it to support), `details` (the other fields of the error body, such as `issues`) and `headers`. For known codes the message adds what to do next; for example, `job_webhook_secret_required` explains that the org must create its job webhook secret before a job can set `webhook`.
 
 Other errors:
 
