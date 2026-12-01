@@ -34,6 +34,8 @@ export interface TransportRequest {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Send the API key; true unless the endpoint is public. */
+  auth?: boolean;
   /** Fetch an absolute signed URL and return its bytes, sending neither the key nor the custom headers. */
   download?: boolean;
   /** Scope the operation needs, reported by PermissionDeniedError when the API does not name it. */
@@ -121,7 +123,8 @@ export function createTransport(config: TransportConfig): Transport {
     headers.set("Accept", "application/json");
     headers.set("User-Agent", USER_AGENT);
     if (req.body !== undefined) headers.set("Content-Type", "application/json");
-    headers.set("Authorization", `Bearer ${config.apiKey}`);
+    if (req.auth === false) headers.delete("Authorization");
+    else headers.set("Authorization", `Bearer ${config.apiKey}`);
     return headers;
   }
 

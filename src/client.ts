@@ -13,6 +13,7 @@ import {
   type Me,
   type Model,
   type ModelList,
+  type OpenAPIDocument,
 } from "./types.js";
 
 /** Options of {@link createInfluenceClient} and {@link config}. */
@@ -128,6 +129,8 @@ export interface InfluenceClient {
   subscribe(model: string, options: SubscribeOptions): Promise<Job>;
   /** GET /v1/me: the calling key, its org and the credit balance. */
   me(options?: RequestOptions): Promise<Me>;
+  /** GET /v1/openapi.json: the OpenAPI 3.1 document of REST v1, fetched without the key. */
+  openapi(options?: RequestOptions): Promise<OpenAPIDocument>;
 }
 
 export const DEFAULT_BASE_URL = "https://api.influence.tech";
@@ -214,7 +217,6 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     );
   }
   const apiKey = checkApiKey(options.apiKey ?? envApiKey());
-
   const pollInterval = checkNumber("pollInterval", options.pollInterval, DEFAULTS.pollInterval, 1);
   const maxPollTime = checkNumber("maxPollTime", options.maxPollTime, DEFAULTS.maxPollTime, 0);
   const transport: Transport = createTransport({
@@ -356,6 +358,10 @@ export function createInfluenceClient(options: ClientOptions = {}): InfluenceCli
     async me(opts = {}) {
       return read<Me>("/v1/me", "account:read", opts.signal);
     },
+
+    async openapi(opts = {}) {
+      return call<OpenAPIDocument>({ method: "GET", path: "/v1/openapi.json", auth: false, signal: opts.signal });
+    },
   };
 }
 
@@ -391,4 +397,5 @@ export const influence: InfluenceClient = {
   // async, so a missing key rejects the returned promise instead of throwing synchronously.
   subscribe: async (model, options) => defaultClient().subscribe(model, options),
   me: async (options) => defaultClient().me(options),
+  openapi: async (options) => defaultClient().openapi(options),
 };

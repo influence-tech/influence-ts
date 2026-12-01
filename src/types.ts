@@ -161,3 +161,11 @@ export interface ErrorBody {
   requestId?: string;
   [field: string]: unknown;
 }
+
+/** The OpenAPI 3.1 document of REST v1, as GET /v1/openapi.json serves it. */
+export interface OpenAPIDocument {
+  openapi: string;
+  info: { title: string; version: string; [field: string]: unknown };
+  paths: Record<string, unknown>;
+  [field: string]: unknown;
+}

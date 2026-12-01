@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { APITimeoutError, InfluenceError, NotFoundError } from "../src/index.js";
+import { APITimeoutError, InfluenceError, NotFoundError, type OpenAPIDocument } from "../src/index.js";
 import {
   ASSET_ID,
   JOB_ID,
@@ -241,12 +241,26 @@ describe("assets", () => {
   });
 });
 
-describe("me", () => {
+describe("me and openapi", () => {
   it("me returns the key, org and balance", async () => {
     const mock = mockFetch(json(200, ME));
     const me = await clientWith(mock).me();
     expect(me.balance.available).toBe(12_500);
     expect(mock.calls[0]?.url).toBe("https://api.influence.tech/v1/me");
+  });
+
+  it("openapi fetches the public document without the key", async () => {
+    const doc: OpenAPIDocument = {
+      openapi: "3.1.0",
+      info: { title: "Influence REST API", version: "1.0.0" },
+      paths: { "/jobs": {} },
+    };
+    const mock = mockFetch(json(200, doc));
+    await expect(clientWith(mock).openapi()).resolves.toEqual(doc);
+    const [call] = mock.calls;
+    expect(call?.url).toBe("https://api.influence.tech/v1/openapi.json");
+    expect(call?.headers.get("authorization")).toBeNull();
+    expect(call?.headers.get("user-agent")).toMatch(/^influence-ts\//);
   });
 
   it("refuses a 2xx body that is not JSON", async () => {

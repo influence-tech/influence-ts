@@ -55,6 +55,17 @@ export function mockFetch(...replies: Reply[]): MockFetch {
   return { fetch: fn as unknown as typeof fetch, calls, pending: () => queue.length };
 }
 
+/** A fetch that answers every request with `handler`. */
+export function routeFetch(handler: (call: Call) => Response | Promise<Response>): MockFetch {
+  const calls: Call[] = [];
+  const fn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const call = record(input, init);
+    calls.push(call);
+    return play(handler, call);
+  });
+  return { fetch: fn as unknown as typeof fetch, calls, pending: () => 0 };
+}
+
 /** A reply that never settles until the request is aborted. */
 export function hang(): Reply {
   return (call) =>
