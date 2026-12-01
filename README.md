@@ -223,6 +223,15 @@ const body = JSON.stringify({ id: "evt_1", object: "event", type: "webhook.test"
 const header = webhooks.signatureHeader(secret, body); // t=<now>,v1=<hmac>
 ```
 
+## Examples
+
+The [`examples/`](https://github.com/influence-tech/influence-ts/tree/main/examples) folder has runnable scripts:
+
+- `text-to-image.ts`: pick an image model, generate, save the file.
+- `image-to-video.ts`: animate an image asset with an idempotency key and an abortable wait.
+- `receiver-server.ts`: a notification receiver on `node:http` with deduplication.
+- `balance-and-models.ts`: the key, the balance and a price table of the catalogue.
+
 ## License
 
 MIT, Copyright (c) 2026 Influence Tech, LLC. See [LICENSE](LICENSE).
