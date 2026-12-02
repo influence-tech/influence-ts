@@ -2,6 +2,17 @@
 
 All notable changes to `@influence-tech/client` are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 (2026-12-02)
+
+### Added
+
+- `assets.download(id, { waitForUrl, signal })`: fetches an asset's signed URL and returns an `ArrayBuffer`. With `waitForUrl`, it polls the asset until the URL exists. The download request carries neither the API key nor custom headers.
+- Richer errors: one class per status (`BadRequestError`, `AuthenticationError`, `InsufficientCreditsError`, `PermissionDeniedError`, `NotFoundError`, `ConflictError`, `UnprocessableEntityError`, `RateLimitError`, `InternalServerError`). Every `APIError` carries `status`, `code`, `message`, `requestId`, `details` and `headers`. `PermissionDeniedError` has `missingScope` for `insufficient_scope`, and `RateLimitError` has `retryAfter` in seconds.
+- 409 and 422 explanations: `job_webhook_secret_required` explains that the org must create its job webhook secret first, and `prompt_blocked`, `webhook_target_forbidden` and input errors explain what to change.
+- `openapi()`: the OpenAPI 3.1 document of REST v1, from the public `GET /v1/openapi.json`, fetched without the key.
+- `examples/`: text to image, image to video, a notification receiver, and the balance with a model price table.
+- The full reference in the README: every method with an example, errors, retries, idempotency, polling versus notifications, receivers and types.
+
 ## 0.2.0 (2026-11-29)
 
 ### Added
