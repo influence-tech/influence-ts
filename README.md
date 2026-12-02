@@ -10,6 +10,22 @@ The official TypeScript client for the [Influence REST API](https://influence.te
 - Error classes per HTTP status, with the API's stable code and an explanation.
 - ESM and CommonJS builds with type declarations. Node.js 18 or later.
 
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [API keys](#api-keys)
+- [Configuration](#configuration)
+- [Methods](#methods)
+- [Errors](#errors)
+- [Retries and timeouts](#retries-and-timeouts)
+- [Idempotency](#idempotency)
+- [Polling or notifications](#polling-or-notifications)
+- [Receiving notifications](#receiving-notifications)
+- [Types](#types)
+- [Browsers](#browsers)
+- [Examples](#examples)
+
 ## Install
 
 ```bash
@@ -52,23 +68,182 @@ Create keys in the Influence dashboard. Each key belongs to an org and looks lik
 
 A key carries scopes, and the API checks them on every call:
 
-| Scope          | Allows                               |
-| -------------- | ------------------------------------ |
-| `jobs:read`    | `jobs.get`, `jobs.list`, `jobs.wait` |
-| `jobs:write`   | `jobs.create`, `jobs.cancel`         |
-| `models:read`  | `models.list`, `models.find`         |
-| `assets:read`  | `assets.get`                         |
-| `account:read` | `me`                                 |
+| Scope          | Allows                                           |
+| -------------- | ------------------------------------------------ |
+| `jobs:read`    | `jobs.get`, `jobs.list`, `jobs.listAll`, `jobs.wait` |
+| `jobs:write`   | `jobs.create`, `jobs.cancel`, `subscribe`        |
+| `models:read`  | `models.list`, `models.find`                     |
+| `assets:read`  | `assets.get`, `assets.download`                  |
+| `account:read` | `me`                                             |
 
 A key never exceeds the org role of the member who created it.
 
 The client sends the key only in the `Authorization: Bearer` header, never in the URL; the API refuses a key in the query string (`400 api_key_in_query`). Keep keys on your server and out of your repository: read them from the environment or a secret manager.
 
-`me()` tells you which key you are using, its scopes and the org's credit balance:
+## Configuration
+
+Use the default client with the environment, configure it once with `config()`, or create as many clients as you need with `createInfluenceClient()`.
+
+```ts
+import { config, createInfluenceClient, influence } from "@influence-tech/client";
+
+// 1. The default client, configured once at startup.
+config({ apiKey: process.env.INFLUENCE_KEY, maxRetries: 4 });
+await influence.me();
+
+// 2. A separate client, for example one per org.
+const client = createInfluenceClient({
+  apiKey: "ik_live_...",
+  baseURL: "https://api.influence.tech", // default
+  timeout: 60_000, // ms per HTTP request, default 60 s
+  maxRetries: 2, // default 2
+  retryBaseDelay: 500, // ms, first retry delay, doubled on each retry
+  retryMaxDelay: 8_000, // ms, upper bound of one retry delay
+  pollInterval: 2_000, // ms between two polls of wait(), subscribe() and download()
+  maxPollTime: 600_000, // ms, default time budget of a wait (10 minutes)
+  headers: { "X-Request-Source": "render-worker" },
+  fetch: globalThis.fetch, // or any fetch-compatible function
+});
+```
+
+| Option                    | Default                         | Meaning |
+| ------------------------- | ------------------------------- | ------- |
+| `apiKey`                  | `process.env.INFLUENCE_API_KEY` | The org API key. |
+| `baseURL`                 | `https://api.influence.tech`    | API origin; `/v1` is added by the client. |
+| `timeout`                 | `60000`                         | Time limit of one HTTP request, in ms. |
+| `maxRetries`              | `2`                             | Retries of a failed request (see [Retries](#retries-and-timeouts)). |
+| `retryBaseDelay`          | `500`                           | First retry delay in ms. |
+| `retryMaxDelay`           | `8000`                          | Maximum computed retry delay in ms. |
+| `pollInterval`            | `2000`                          | Delay between polls, in ms. |
+| `maxPollTime`             | `600000`                        | Default time budget of `jobs.wait()`, `subscribe()` and `download({ waitForUrl })`. |
+| `headers`                 | `{}`                            | Extra headers for API requests. They cannot replace `Authorization` or `User-Agent`. |
+| `fetch`                   | global `fetch`                  | A custom fetch, for proxies or tests. |
+| `dangerouslyAllowBrowser` | `false`                         | See [Browsers](#browsers). |
+
+Every request carries `User-Agent: influence-ts/<version>`.
+
+## Methods
+
+All methods return promises and accept a `signal` to abort them. Ids are the UUID strings the API returns.
+
+### `jobs.create(body, options?)`
+
+Starts a job and holds its price in credits until it ends. Returns `{ job, replayed }`: `replayed` is `false` when the API created a new job (202), and `true` when an earlier request with the same idempotency key already created it (200).
+
+```ts
+const { job, replayed } = await client.jobs.create(
+  {
+    model: "3f1c2a9e-5b7d-4c8e-9a1f-2d6b8e4c7a10",
+    mode: "t2v",
+    input: { prompt: "A paper boat drifting down a rainy street at dusk", duration: 5 },
+    webhook: "https://example.com/hooks/jobs", // optional
+  },
+  { idempotencyKey: "order-1234-render" }, // optional
+);
+console.log(job.status, job.credits); // "queued" 105
+```
+
+### `jobs.get(id)`
+
+```ts
+const job = await client.jobs.get("8d2e6f14-3c5a-4b7e-9f20-6a1d3c5e7b90");
+```
+
+### `jobs.cancel(id)`
+
+Requests a cancel. A queued job is canceled at once and its credits are released.
+
+```ts
+const job = await client.jobs.cancel(jobId);
+```
+
+### `jobs.list({ limit, cursor, status })`
+
+One page of jobs, newest first. `limit` is 1 to 100. Pass `nextCursor` as `cursor` to get the next page.
+
+```ts
+const page = await client.jobs.list({ limit: 50, status: "failed" });
+if (page.nextCursor) {
+  const next = await client.jobs.list({ limit: 50, status: "failed", cursor: page.nextCursor });
+}
+```
+
+### `jobs.listAll(params?)`
+
+An async iterator over every job; it fetches the next page only when you reach it.
+
+```ts
+let spent = 0;
+for await (const job of client.jobs.listAll({ status: "completed", limit: 100 })) {
+  spent += job.credits;
+}
+```
+
+### `jobs.wait(id, { pollInterval, timeout, signal })`
+
+Polls a job until it is `completed`, `failed`, `canceled` or `expired`, and returns it in that state. It does not throw for a failed job: check `job.status`. After `timeout` ms it throws an `APITimeoutError` whose `job` is the last state seen; the job itself keeps running.
+
+```ts
+const job = await client.jobs.wait(jobId, { pollInterval: 5_000, timeout: 15 * 60_000 });
+if (job.status === "failed") console.error(job.error?.code, job.error?.retryable);
+```
+
+### `subscribe(model, { mode, input, webhook?, idempotencyKey?, pollInterval?, timeout?, signal? })`
+
+`jobs.create()` then `jobs.wait()`. Returns the completed job, and throws `JobFailedError` (with `job`, `code` and `retryable`) when the job fails, is canceled or expires.
+
+```ts
+import { JobFailedError } from "@influence-tech/client";
+
+try {
+  const job = await client.subscribe(modelId, { mode: "t2i", input: { prompt: "a red fox in snow" } });
+  console.log(job.outputs);
+} catch (error) {
+  if (error instanceof JobFailedError && error.retryable) {
+    // Worth sending again, for example after a provider outage.
+  }
+  throw error;
+}
+```
+
+### `models.list()` and `models.find({ name?, mode? })`
+
+The enabled catalogue with each model's mode, output kind, input schema and price. `credits` is the price at the input schema defaults (1 credit = 0.01 USD), `locked` is true when the org's plan does not include the model, and `degraded` flags a model that currently runs with problems.
+
+```ts
+const { data } = await client.models.list();
+const videoModels = await client.models.find({ mode: "t2v" });
+const klings = await client.models.find({ name: "kling" }); // part of the name, any case
+```
+
+### `assets.get(id)` and `assets.download(id, { waitForUrl?, signal? })`
+
+`get` returns an asset's metadata, with a short-lived signed `url` that is `null` until the file is ready. `download` fetches that URL and returns the bytes as an `ArrayBuffer`. The signed URL request carries neither your key nor your custom headers. With `waitForUrl: true`, `download` polls the asset until it has a URL (at `pollInterval`, up to `maxPollTime`); without it, a missing URL throws.
+
+```ts
+import { writeFile } from "node:fs/promises";
+
+const asset = await client.assets.get(job.outputs[0].assetId);
+const bytes = await client.assets.download(asset.id, { waitForUrl: true });
+await writeFile(`out.${asset.mime.split("/")[1]}`, Buffer.from(bytes));
+```
+
+### `me()`
+
+The calling key (name, scopes, rate limit), its org and the credit balance.
 
 ```ts
 const me = await client.me();
-console.log(me.key.name, me.key.scopes, me.balance.available);
+console.log(me.key.scopes, me.balance.available, me.balance.held);
+```
+
+### `openapi()`
+
+The OpenAPI 3.1 document of REST v1, from the public `GET /v1/openapi.json`. This request is sent without the key.
+
+```ts
+const doc = await client.openapi();
+console.log(Object.keys(doc.paths));
 ```
 
 ## Errors
@@ -125,6 +300,37 @@ try {
   }
 }
 ```
+
+## Retries and timeouts
+
+The client retries a request after a network error, a timeout, a `408`, a `429` or a `5xx`, up to `maxRetries` times (default 2). Any other `4xx` is never retried: sending the same request again would fail the same way.
+
+Retry delays grow exponentially: `retryBaseDelay * 2^n`, capped at `retryMaxDelay`, minus a random jitter of up to 25% so that many clients do not retry in lockstep. When the answer carries `Retry-After` (seconds or an HTTP date), the client waits exactly that long instead. A `Retry-After` above 60 seconds is not slept through: the `RateLimitError` (or `InternalServerError`) goes to you with `retryAfter` set, so you decide.
+
+`timeout` (default 60 s) limits each HTTP attempt, including reading the body. Abort a call, its retries and its waits with an `AbortSignal`:
+
+```ts
+const job = await client.jobs.get(id, { signal: AbortSignal.timeout(5_000) });
+
+const controller = new AbortController();
+process.once("SIGINT", () => controller.abort());
+await client.subscribe(modelId, { mode: "t2v", input, signal: controller.signal });
+```
+
+Aborting stops the client's work at once. It does not cancel the job on the server: call `jobs.cancel(id)` for that.
+
+## Idempotency
+
+Creating a job spends credits, so a retried `POST /v1/jobs` must never create a second job. Every `jobs.create()` and `subscribe()` sends an `Idempotency-Key` header. When you give none, the client generates one with `crypto.randomUUID()` and sends the same key on each automatic retry of that call; the API then returns the job of the first attempt instead of creating another.
+
+Pass your own key to make the operation safe across processes, for example when a worker crashes and retries an order:
+
+```ts
+const { job, replayed } = await client.jobs.create(body, { idempotencyKey: `order-${order.id}` });
+if (replayed) console.log("This order already has a job:", job.id);
+```
+
+A key has 8 to 128 characters among letters, digits and `_ . : -`; the client refuses any other key before sending the request. A replay answers `200` with the job in its current state, and `replayed` is then `true`.
 
 ## Polling or notifications
 
@@ -222,6 +428,47 @@ To test a receiver locally, sign a body yourself:
 const body = JSON.stringify({ id: "evt_1", object: "event", type: "webhook.test", createdAt: new Date().toISOString(), data: { endpointId: "ep_1" } });
 const header = webhooks.signatureHeader(secret, body); // t=<now>,v1=<hmac>
 ```
+
+## Types
+
+Every request, response and event has a type, exported from the package root:
+
+```ts
+import type {
+  Job,
+  JobStatus,
+  JobList,
+  CreateJobRequest,
+  ListJobsParams,
+  Model,
+  Asset,
+  Me,
+  ApiKeyScope,
+  ClientOptions,
+  InfluenceClient,
+  WebhookEvent,
+  JobCompletedEvent,
+} from "@influence-tech/client";
+import { JOB_STATUSES, TERMINAL_JOB_STATUSES, isTerminalStatus } from "@influence-tech/client";
+
+function summary(event: WebhookEvent): string {
+  switch (event.type) {
+    case "job.completed":
+    case "job.failed":
+      return `${event.data.jobId}: ${event.data.status}`; // typed as JobEventData
+    case "asset.ready":
+      return `${event.data.assetId}: ${event.data.mime}`;
+    default:
+      return event.type;
+  }
+}
+```
+
+Dates are ISO 8601 strings and credits are integers (1 credit = 0.01 USD). `input` is `Record<string, unknown>` because each model defines its own: read its `inputSchema` (a JSON Schema) from `models.list()`.
+
+## Browsers
+
+The client refuses to start in a browser, because the API key would be visible to every visitor of the page. Call the API from your server and expose only what your front end needs. If you understand the risk (an internal tool on a trusted network, a key with narrow scopes), pass `dangerouslyAllowBrowser: true`.
 
 ## Examples
 
